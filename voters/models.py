@@ -1,2 +1,250 @@
+from django.db import models
+from django.utils import timezone
 
-# Create your models here.
+from core.enums import AuthMethod, BiometricProvider, CivilStatus
+from core.models import AuditTrackedModel, NonDeletableManager, NonDeletableModel, UUIDTimeStampedModel
+
+
+class VoterStatus(models.TextChoices):
+    ELIGIBLE = "ELIGIBLE", "Eligible"
+    SUSPENDED = "SUSPENDED", "Suspended"
+
+
+class WebAuthnChallengePurpose(models.TextChoices):
+    REGISTRATION = "REGISTRATION", "Registration (Enrollment)"
+    AUTHENTICATION = "AUTHENTICATION", "Authentication (Verification)"
+
+
+class NadraCitizen(NonDeletableModel, AuditTrackedModel):
+    """Permanent civil-registry record (CNIC encrypted at rest + HMAC lookup hash; never deletable)."""
+
+    cnic_encrypted = models.TextField()
+    cnic_lookup_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    cnic_last4 = models.CharField(max_length=4)
+    full_name = models.CharField(max_length=255, db_index=True)
+    full_name_ur = models.CharField(max_length=255, blank=True)
+    civil_status = models.CharField(
+        max_length=24,
+        choices=CivilStatus.choices,
+        default=CivilStatus.ACTIVE,
+        db_index=True,
+    )
+    is_disabled = models.BooleanField(default=False, db_index=True)
+    is_deceased = models.BooleanField(default=False, db_index=True)
+    province = models.CharField(max_length=100, db_index=True)
+    city = models.CharField(max_length=100, db_index=True)
+    district = models.CharField(max_length=100, blank=True)
+    block_code = models.ForeignKey(
+        "constituencies.BlockCode",
+        on_delete=models.PROTECT,
+        related_name="citizens",
+    )
+    serial_number = models.PositiveIntegerField()
+    preferred_language = models.CharField(max_length=8, default="en")
+    last_import_reference = models.CharField(max_length=64, blank=True)
+
+    objects = NonDeletableManager()
+
+    class Meta:
+        ordering = ["full_name", "serial_number"]
+        indexes = [
+            models.Index(fields=["block_code", "serial_number"]),
+            models.Index(fields=["is_disabled", "is_deceased", "civil_status"]),
+        ]
+
+    @property
+    def masked_cnic(self) -> str:
+        tail = self.cnic_last4 or "****"
+        return f"*****-***{tail[:3]}-{tail[-1]}"
+
+    @property
+    def is_eligible_for_mvp_voting(self) -> bool:
+        return (
+            self.civil_status == CivilStatus.ACTIVE
+            and self.is_disabled
+            and not self.is_deceased
+        )
+
+    def __str__(self) -> str:
+        return f"{self.full_name} ({self.masked_cnic})"
+
+
+class BiometricCredential(NonDeletableModel, AuditTrackedModel):
+    """WebAuthn/FIDO2 public-key credential linked permanently to NadraCitizen (ADR-011; zero raw images)."""
+
+    citizen = models.ForeignKey(
+        NadraCitizen,
+        on_delete=models.PROTECT,
+        related_name="biometric_credentials",
+    )
+    credential_id = models.CharField(max_length=512, unique=True, db_index=True)
+    public_key = models.TextField()
+    sign_count = models.PositiveIntegerField(default=0)
+    aaguid = models.CharField(max_length=64, blank=True)
+    device_label = models.CharField(max_length=128, blank=True)
+    biometric_provider = models.CharField(
+        max_length=24,
+        choices=BiometricProvider.choices,
+        default=BiometricProvider.WEBAUTHN,
+        db_index=True,
+    )
+    revoked_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+
+    objects = NonDeletableManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["citizen", "revoked_at"]),
+        ]
+
+    @property
+    def is_active_credential(self) -> bool:
+        return self.revoked_at is None
+
+    def revoke(self) -> None:
+        if self.revoked_at is None:
+            self.revoked_at = timezone.now()
+            self.save(update_fields=["revoked_at", "updated_at"])
+
+    def __str__(self) -> str:
+        state = "active" if self.is_active_credential else "revoked"
+        return f"Credential({self.citizen.full_name}, {self.biometric_provider}, {state})"
+
+
+class WebAuthnChallenge(NonDeletableModel, UUIDTimeStampedModel):
+    """Short-lived server-tracked WebAuthn challenge preventing replay across enrollment & dual voter login."""
+
+    challenge_token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    challenge_b64 = models.CharField(max_length=255)
+    purpose = models.CharField(
+        max_length=24,
+        choices=WebAuthnChallengePurpose.choices,
+        db_index=True,
+    )
+    auth_method = models.CharField(
+        max_length=24,
+        choices=AuthMethod.choices,
+        blank=True,
+    )
+    citizen = models.ForeignKey(
+        NadraCitizen,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="webauthn_challenges",
+    )
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    objects = NonDeletableManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    @property
+    def is_expired(self) -> bool:
+        return timezone.now() >= self.expires_at
+
+    @property
+    def is_consumed(self) -> bool:
+        return self.consumed_at is not None
+
+    def __str__(self) -> str:
+        return f"WebAuthnChallenge({self.purpose}, consumed={self.is_consumed})"
+
+
+class Voter(NonDeletableModel, AuditTrackedModel):
+    """Election-scoped voter materialized from NadraCitizen (unique per (election, citizen); DEC-005)."""
+
+    election = models.ForeignKey(
+        "elections.Election",
+        on_delete=models.PROTECT,
+        related_name="voters",
+    )
+    citizen = models.ForeignKey(
+        NadraCitizen,
+        on_delete=models.PROTECT,
+        related_name="election_voters",
+    )
+    na_election_constituency = models.ForeignKey(
+        "constituencies.ElectionConstituency",
+        on_delete=models.PROTECT,
+        related_name="na_voters",
+    )
+    pa_election_constituency = models.ForeignKey(
+        "constituencies.ElectionConstituency",
+        on_delete=models.PROTECT,
+        related_name="pa_voters",
+    )
+    voter_status = models.CharField(
+        max_length=24,
+        choices=VoterStatus.choices,
+        default=VoterStatus.ELIGIBLE,
+        db_index=True,
+    )
+
+    objects = NonDeletableManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["election", "citizen"],
+                name="uq_election_citizen_voter",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["election", "voter_status"]),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.election.code}: {self.citizen.full_name} ({self.voter_status})"
+
+
+class VoterPollingAssignment(NonDeletableModel, AuditTrackedModel):
+    """Resolved NA and PA polling stations & serial ranges for an election-scoped Voter."""
+
+    voter = models.OneToOneField(
+        Voter,
+        on_delete=models.PROTECT,
+        related_name="polling_assignment",
+    )
+    na_serial_range = models.ForeignKey(
+        "polling.PollingStationSerialRange",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="na_voter_assignments",
+    )
+    pa_serial_range = models.ForeignKey(
+        "polling.PollingStationSerialRange",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pa_voter_assignments",
+    )
+    na_polling_station = models.ForeignKey(
+        "polling.ElectionPollingStation",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="na_assigned_voters",
+    )
+    pa_polling_station = models.ForeignKey(
+        "polling.ElectionPollingStation",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="pa_assigned_voters",
+    )
+
+    objects = NonDeletableManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"PollingAssignment({self.voter})"

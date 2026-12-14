@@ -57,6 +57,8 @@ ignore = [
     "TC002",
     "TC003",
     "ANN401",  # Allow typing.Any in generic audit helpers
+    "EXE002",  # Windows/WSL Docker bind mounts expose files as 0755 without shebangs
+    "RUF001",  # Allow genuine Urdu/Arabic punctuation (e.g., Arabic full stop) in bilingual TTS prompts
 ]
 
 # 3. Handle special Django files gracefully
@@ -64,9 +66,7 @@ ignore = [
 # Ignore auto-generated Django migration files entirely to avoid errors
 "**/migrations/*.py" = ["ALL"]
 # Ignore tests.py files to avoid false positives on test-specific code patterns
-"voting_app/tests.py" = ["ALL"]
-"accounts/tests.py" = ["ALL"]
-"tests.py" = ["ALL"]
+"**/tests.py" = ["ALL"]
 "tests/**" = ["ALL"]
  
 
@@ -83,3 +83,9 @@ indent-style = "space"
 DJANGO_SETTINGS_MODULE = "config.settings.testing"
 python_files = ["tests.py", "test_*.py", "*_tests.py"]
 addopts = "-v --tb=short"
+markers = [
+    "unit: Pure unit tests for isolated domain logic and helpers",
+    "integration: Cross-app end-to-end workflow integration tests",
+    "security: Full-URL audit, RBAC matrix, direct-link crash resilience, and header security tests",
+    "regression: Permanent regression guards for fixed bugs and architectural invariants",
+]

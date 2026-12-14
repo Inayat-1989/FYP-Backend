@@ -1,0 +1,63 @@
+{
+  "PRE_VOTING_LOGIN": {
+    "allowed_actions": [
+      "ENTER_CNIC",
+      "CONFIRM",
+      "CANCEL_CLEAR",
+      "REPEAT",
+      "SWITCH_LANGUAGE",
+      "OPEN_CHATBOT",
+      "CLARIFY"
+    ],
+    "description": "Voter CNIC entry and fingerprint verification booth screen."
+  },
+  "NA_BALLOT": {
+    "allowed_actions": [
+      "SELECT_OPTION",
+      "NEXT_OPTION",
+      "PREV_OPTION",
+      "CONFIRM",
+      "BACK",
+      "REPEAT",
+      "SWITCH_LANGUAGE",
+      "OPEN_CHATBOT",
+      "CLARIFY"
+    ],
+    "description": "National Assembly (NA) numbered accessible candidate ballot screen."
+  },
+  "PA_BALLOT": {
+    "allowed_actions": [
+      "SELECT_OPTION",
+      "NEXT_OPTION",
+      "PREV_OPTION",
+      "CONFIRM",
+      "BACK",
+      "REPEAT",
+      "SWITCH_LANGUAGE",
+      "OPEN_CHATBOT",
+      "CLARIFY"
+    ],
+    "description": "Provincial Assembly (PA) numbered accessible candidate ballot screen."
+  },
+  "CONFIRMATION": {
+    "allowed_actions": [
+      "CONFIRM",
+      "BACK",
+      "REPEAT",
+      "SWITCH_LANGUAGE",
+      "OPEN_CHATBOT",
+      "CLARIFY"
+    ],
+    "description": "Mandatory spoken read-back confirmation before blind-signed cast."
+  },
+  "RECEIPT": {
+    "allowed_actions": [
+      "REPEAT",
+      "SWITCH_LANGUAGE",
+      "SIGN_OUT",
+      "OPEN_CHATBOT",
+      "CLARIFY"
+    ],
+    "description": "Anonymous ballot receipt and safe booth sign-out screen."
+  }
+}

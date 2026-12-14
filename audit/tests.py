@@ -21,3 +21,9 @@ def test_audit_event_is_append_only():
 
     with pytest.raises(PermissionDenied):
         event.delete()
+
+    with pytest.raises(PermissionDenied):
+        AuditEvent.objects.filter(id=event.id).delete()
+
+    with pytest.raises(PermissionDenied):
+        AuditEvent.objects.filter(id=event.id).update(reason="Bulk tampered")

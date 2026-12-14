@@ -1,10 +1,12 @@
 from django.contrib import admin
 
+from core.admin import ImmutableRecordAdminMixin
+
 from .models import AuditEvent
 
 
 @admin.register(AuditEvent)
-class AuditEventAdmin(admin.ModelAdmin):
+class AuditEventAdmin(ImmutableRecordAdminMixin):
     list_display = ("occurred_at", "action", "resource_type", "resource_id", "actor", "actor_role")
     list_filter = ("action", "resource_type", "actor_role")
     search_fields = ("resource_id", "action", "actor__username")
@@ -21,12 +23,3 @@ class AuditEventAdmin(admin.ModelAdmin):
         "metadata",
         "occurred_at",
     )
-
-    def has_add_permission(self, request) -> bool:
-        return False
-
-    def has_change_permission(self, request, obj=None) -> bool:
-        return False
-
-    def has_delete_permission(self, request, obj=None) -> bool:
-        return False

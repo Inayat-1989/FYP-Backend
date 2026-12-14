@@ -4,9 +4,13 @@ from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.db import models
 
+from core.models import ImmutableManager
+
 
 class AuditEvent(models.Model):
     """Append-only audit record for sensitive administrative and system actions."""
+
+    objects = ImmutableManager()
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     actor = models.ForeignKey(

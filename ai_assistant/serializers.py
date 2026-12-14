@@ -1,0 +1,50 @@
+from rest_framework import serializers
+
+
+class AiInterpretRequestSerializer(serializers.Serializer):
+    utterance = serializers.CharField(max_length=300, trim_whitespace=True)
+    screen = serializers.ChoiceField(
+        choices=[
+            ("PRE_VOTING_LOGIN", "Pre-Voting Login"),
+            ("NA_BALLOT", "NA Ballot"),
+            ("PA_BALLOT", "PA Ballot"),
+            ("CONFIRMATION", "Confirmation"),
+            ("RECEIPT", "Receipt"),
+        ],
+        default="PRE_VOTING_LOGIN",
+    )
+    language = serializers.ChoiceField(choices=[("en", "English"), ("ur", "Urdu")], default="ur")
+    option_count = serializers.IntegerField(min_value=1, max_value=25, required=False, default=9)
+
+
+class AiInterpretResponseSerializer(serializers.Serializer):
+    action = serializers.CharField()
+    payload = serializers.DictField()
+    confidence = serializers.FloatField()
+    tier = serializers.CharField()
+    language = serializers.CharField()
+    spoken_feedback_en = serializers.CharField()
+    spoken_feedback_ur = serializers.CharField()
+
+
+class AiAssistantRequestSerializer(serializers.Serializer):
+    question = serializers.CharField(max_length=400, trim_whitespace=True)
+    language = serializers.ChoiceField(choices=[("en", "English"), ("ur", "Urdu")], default="ur")
+
+
+class AiAssistantResponseSerializer(serializers.Serializer):
+    reply = serializers.CharField()
+    reply_en = serializers.CharField()
+    reply_ur = serializers.CharField()
+    topic_id = serializers.CharField()
+    refused_partisan = serializers.BooleanField()
+    grounded = serializers.BooleanField()
+    provider = serializers.CharField()
+
+
+class AiHealthResponseSerializer(serializers.Serializer):
+    status = serializers.CharField()
+    brain_provider = serializers.CharField()
+    fast_path_enabled = serializers.BooleanField()
+    ballot_transcript_logging = serializers.BooleanField()
+    supported_languages = serializers.ListField(child=serializers.CharField())

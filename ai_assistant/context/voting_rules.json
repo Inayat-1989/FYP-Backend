@@ -1,0 +1,42 @@
+{
+  "partisan_refusal": {
+    "en": "I am a neutral voting assistant and cannot recommend any candidate or political party. You may ask how to navigate, listen to options, or confirm your ballot.",
+    "ur": "میں ایک غیر جانبدار ووٹنگ معاون ہوں اور کسی امیدوار یا سیاسی جماعت کی سفارش نہیں کر سکتا۔ آپ ووٹ ڈالنے کے طریقے، بٹنوں یا رازداری کے بارے میں پوچھ سکتے ہیں۔"
+  },
+  "out_of_scope": {
+    "en": "I can only help with using this E-Voting System—such as entering your CNIC, fingerprint login, keyboard shortcuts, casting NA and PA ballots, and vote privacy.",
+    "ur": "میں صرف اس ای ووٹنگ سسٹم کے استعمال میں مدد کر سکتا ہوں، جیسے شناختی کارڈ درج کرنا، فنگر پرنٹ تصدیق، کی بورڈ بٹن، قومی اور صوبائی اسمبلی کا ووٹ ڈالنا، اور ووٹ کی رازداری۔"
+  },
+  "topics": [
+    {
+      "id": "privacy_anonymity",
+      "keywords": ["secret", "private", "anonymous", "privacy", "trace", "track", "blind", "راز", "خفیہ", "پتہ", "شناخت"],
+      "en": "Your vote is mathematically anonymous. After verifying your fingerprint, your ballot token is blind-signed so the system cannot link your CNIC or identity to your chosen candidate.",
+      "ur": "آپ کا ووٹ مکمل طور پر خفیہ ہے۔ فنگر پرنٹ کی تصدیق کے بعد آپ کا بیلٹ ٹوکن خفیہ دستخط سے جاری ہوتا ہے، اس لیے نظام آپ کے شناختی کارڈ کو آپ کے منتخب امیدوار سے ہرگز نہیں جوڑ سکتا۔"
+    },
+    {
+      "id": "how_to_login",
+      "keywords": ["cnic", "login", "sign in", "fingerprint", "sensor", "شناختی", "لاگ ان", "فنگر", "انگلی"],
+      "en": "To sign in, type your 13-digit CNIC number and press Enter. Once verified as an eligible voter, touch the laptop fingerprint sensor to enter your private booth.",
+      "ur": "لاگ ان کرنے کے لیے اپنا تیرہ ہندسوں کا شناختی کارڈ نمبر درج کریں اور انٹر بٹن دبائیں۔ اہلیت کی تصدیق کے بعد لیپ ٹاپ کے فنگر پرنٹ سینسر پر انگلی رکھیں۔"
+    },
+    {
+      "id": "keyboard_controls",
+      "keywords": ["key", "button", "keyboard", "tab", "escape", "esc", "repeat", "بٹن", "کی بورڈ", "ٹیب", "اسکیپ", "آر", "دوبارہ"],
+      "en": "Use Enter or Space to confirm, Tab to switch between Urdu and English, R to repeat instructions, Escape to go back or clear, and Arrow keys to scroll candidates.",
+      "ur": "تصدیق کے لیے انٹر یا اسپیس، اردو اور انگریزی بدلنے کے لیے ٹیب، ہدایات دوبارہ سننے کے لیے آر، واپس جانے یا مٹانے کے لیے اسکیپ، اور امیدواروں میں آگے پیچھے جانے کے لیے ایرو بٹن استعمال کریں۔"
+    },
+    {
+      "id": "how_to_vote_na_pa",
+      "keywords": ["vote", "ballot", "national", "provincial", "na", "pa", "candidate", "ووٹ", "بیلٹ", "قومی", "صوبائی", "امیدوار"],
+      "en": "You cast two independent ballots: one for the National Assembly and one for the Provincial Assembly. Listen to numbered options, say or press the option number, and confirm after read-back.",
+      "ur": "آپ دو الگ الگ ووٹ ڈالتے ہیں: ایک قومی اسمبلی اور ایک صوبائی اسمبلی کا۔ امیدواروں کے نمبر سنیں، اپنا مطلوبہ نمبر بولیں یا دبائیں، اور دوبارہ سن کر تصدیق کریں۔"
+    },
+    {
+      "id": "session_timeout",
+      "keywords": ["time", "timeout", "expire", "logout", "sign out", "وقت", "ختم", "بند"],
+      "en": "For your booth privacy, your voting session closes automatically if left idle, and you can also sign out immediately after casting your ballots.",
+      "ur": "آپ کی رازداری کے لیے، اگر کچھ دیر کوئی عمل نہ ہو تو ووٹنگ سیشن خودکار طور پر بند ہو جاتا ہے، اور ووٹ ڈالنے کے بعد آپ فوراً بوتھ بند کر سکتے ہیں۔"
+    }
+  ]
+}

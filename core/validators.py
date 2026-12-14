@@ -7,6 +7,13 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 
 CNIC_REGEX = re.compile(r"^\d{13}$")
+ADMIN_PIN_REGEX = re.compile(r"^\d{4,8}$")
+
+
+def validate_admin_pin(raw_pin: str) -> None:
+    """Validate that an administrative PIN consists of 4 to 8 ASCII digits."""
+    if not ADMIN_PIN_REGEX.match((raw_pin or "").strip()):
+        raise ValidationError("PIN must be between 4 and 8 numeric digits.")
 
 
 def normalize_cnic(raw_cnic: str) -> str:

@@ -43,21 +43,25 @@ INSTALLED_APPS = [
     "candidates",
     "polling",
     "voters",
-    "cryptography",
+    "blind_crypto",
     "ballots",
     "voting",
     "results",
     "imports",
+    "ai_assistant",
     "notifications",
 ]
 
 MIDDLEWARE = [
+    "core.middleware.RequestIDMiddleware",
+    "core.middleware.JSONErrorResponseMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "voting.middleware.TimedVoterSessionMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -116,21 +120,41 @@ CORS_ALLOWED_ORIGINS = env.list(
     "CORS_ALLOWED_ORIGINS",
     default=["http://localhost:5173", "http://127.0.0.1:5173"],
 )
+CORS_ALLOW_CREDENTIALS = True
+
+# Security Headers
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"
 
 # Django REST Framework
 REST_FRAMEWORK = {
+    "DEFAULT_RENDERER_CLASSES": [
+        "rest_framework.renderers.JSONRenderer",
+    ],
+    "DEFAULT_CONTENT_NEGOTIATION_CLASS": "core.negotiation.FallbackJSONContentNegotiation",
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.SessionAuthentication",
+        "accounts.authentication.AdminSessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
+        "rest_framework.filters.SearchFilter",
         "rest_framework.filters.OrderingFilter",
     ],
-    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "DEFAULT_PAGINATION_CLASS": "core.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 25,
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "admin_auth": env("THROTTLE_ADMIN_AUTH_RATE", default="30/minute"),
+        "admin_otp": env("THROTTLE_ADMIN_OTP_RATE", default="20/minute"),
+        "voter_auth": env("THROTTLE_VOTER_AUTH_RATE", default="30/minute"),
+        "ai_assistant": env("THROTTLE_AI_ASSISTANT_RATE", default="60/minute"),
+    },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "core.exceptions.custom_exception_handler",
 }
@@ -143,14 +167,54 @@ SPECTACULAR_SETTINGS = {
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "ElectionStatusEnum": "core.enums.ElectionStatus.choices",
+        "AssemblyTypeEnum": "core.enums.AssemblyType.choices",
+        "AdminRoleEnum": "core.enums.AdminRole.choices",
+        "LanguageCodeEnum": (("en", "English"), ("ur", "Urdu")),
+    },
 }
 
-# Redis & Celery
+# Redis, Cache & Celery
 REDIS_URL = env("REDIS_URL", default="redis://redis:6379/0")
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+    },
+}
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://redis:6379/1")
 CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="redis://redis:6379/2")
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 300
+
+# Structured Logging
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "structured": {
+            "format": "%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "structured",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": env("DJANGO_LOG_LEVEL", default="INFO"),
+    },
+    "loggers": {
+        "evoting": {
+            "handlers": ["console"],
+            "level": env("EVOTING_LOG_LEVEL", default="INFO"),
+            "propagate": False,
+        },
+    },
+}
 
 # Email (Mailpit locally; override via .env for SMTP)
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
@@ -165,4 +229,31 @@ DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="noreply@evoting.local")
 MIN_ELECTION_LEAD_HOURS = env.int("MIN_ELECTION_LEAD_HOURS")
 VOTER_SESSION_IDLE_MINUTES = env.int("VOTER_SESSION_IDLE_MINUTES")
 VOTER_SESSION_MAX_MINUTES = env.int("VOTER_SESSION_MAX_MINUTES")
+VOTER_SESSION_COOKIE_NAME = env("VOTER_SESSION_COOKIE_NAME", default="evoting_voter_session")
 CNIC_HMAC_SECRET = env("CNIC_HMAC_SECRET", default="dev-cnic-hmac-secret-change-me")
+CNIC_ENCRYPTION_KEY = env("CNIC_ENCRYPTION_KEY", default="")
+BLIND_CRYPTO_ENCRYPTION_KEY = env("BLIND_CRYPTO_ENCRYPTION_KEY", default="")
+
+# AI Voice Brain & Neural TTS (ADR-021)
+AI_BRAIN_PROVIDER = env("AI_BRAIN_PROVIDER", default="deterministic")
+TTS_URDU_VOICE = env("TTS_URDU_VOICE", default="ur-PK-UzmaNeural")
+TTS_ENGLISH_VOICE = env("TTS_ENGLISH_VOICE", default="en-GB-SoniaNeural")
+
+# WebAuthn / Biometrics (ADR-011)
+WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", default="localhost")
+WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="E-Voting System for Visually Impaired Voters")
+WEBAUTHN_ORIGIN = env("WEBAUTHN_ORIGIN", default="http://localhost:5173")
+WEBAUTHN_CHALLENGE_TTL_SECONDS = env.int("WEBAUTHN_CHALLENGE_TTL_SECONDS", default=180)
+ALLOW_SIMULATED_BIOMETRICS = env.bool("ALLOW_SIMULATED_BIOMETRICS", default=False)
+
+# 3-Layer Admin Authentication & Session Policy (ADR-013)
+ADMIN_OTP_EXPIRY_MINUTES = env.int("ADMIN_OTP_EXPIRY_MINUTES", default=5)
+ADMIN_OTP_MAX_ATTEMPTS = env.int("ADMIN_OTP_MAX_ATTEMPTS", default=5)
+ADMIN_OTP_RESEND_COOLDOWN_SECONDS = env.int("ADMIN_OTP_RESEND_COOLDOWN_SECONDS", default=30)
+ADMIN_OTP_MAX_RESENDS = env.int("ADMIN_OTP_MAX_RESENDS", default=3)
+ADMIN_PIN_MAX_ATTEMPTS = env.int("ADMIN_PIN_MAX_ATTEMPTS", default=5)
+ADMIN_LOGIN_MAX_FAILED_ATTEMPTS = env.int("ADMIN_LOGIN_MAX_FAILED_ATTEMPTS", default=5)
+ADMIN_LOGIN_LOCKOUT_MINUTES = env.int("ADMIN_LOGIN_LOCKOUT_MINUTES", default=15)
+ADMIN_SESSION_IDLE_MINUTES = env.int("ADMIN_SESSION_IDLE_MINUTES", default=30)
+ADMIN_SESSION_MAX_HOURS = env.int("ADMIN_SESSION_MAX_HOURS", default=8)
+ADMIN_SESSION_COOKIE_NAME = env("ADMIN_SESSION_COOKIE_NAME", default="evoting_admin_session")

@@ -8,6 +8,22 @@ class AdminRole(models.TextChoices):
     VIEWER = "VIEWER", "Viewer"
 
 
+ADMIN_ROLE_RANK: dict[str, int] = {
+    AdminRole.VIEWER: 1,
+    AdminRole.ELECTION_MANAGER: 2,
+    AdminRole.SUPER_ADMIN: 3,
+    AdminRole.CREATOR_SUPERUSER: 4,
+}
+
+
+class AdminAuthStage(models.TextChoices):
+    PASSWORD_VERIFIED = "PASSWORD_VERIFIED", "Password Verified (Awaiting Email OTP)"
+    OTP_VERIFIED = "OTP_VERIFIED", "OTP Verified (Awaiting PIN)"
+    COMPLETED = "COMPLETED", "Completed (Session Issued)"
+    FAILED = "FAILED", "Failed / Locked"
+    EXPIRED = "EXPIRED", "Expired"
+
+
 class AssemblyType(models.TextChoices):
     NATIONAL = "NATIONAL", "National Assembly (NA)"
     PROVINCIAL = "PROVINCIAL", "Provincial Assembly (PA)"

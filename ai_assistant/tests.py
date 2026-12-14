@@ -90,3 +90,30 @@ def test_scoped_chatbot_grounds_answers_and_refuses_partisan_questions():
     assert privacy_q.json()["refused_partisan"] is False
     assert privacy_q.json()["topic_id"] == "privacy_anonymity"
     assert "خفیہ" in privacy_q.json()["reply"]
+
+    # Screen-aware guidance on NA_BALLOT
+    screen_q = client.post(
+        "/api/v1/ai/assistant/",
+        {"question": "What should I do next?", "language": "en", "screen": "NA_BALLOT"},
+        format="json",
+    )
+    assert screen_q.status_code == 200
+    assert screen_q.json()["topic_id"] == "screen_guidance_na_ballot"
+    assert "National Assembly" in screen_q.json()["reply"]
+
+    # Roman Urdu conversational question + greeting
+    greeting = client.post(
+        "/api/v1/ai/assistant/",
+        {"question": "Assalam o alaikum", "language": "ur", "screen": "PRE_VOTING_LOGIN"},
+        format="json",
+    )
+    assert greeting.status_code == 200
+    assert greeting.json()["topic_id"] == "greeting"
+
+    roman_ur = client.post(
+        "/api/v1/ai/assistant/",
+        {"question": "Kya main apna choice badal sakta hoon?", "language": "en", "screen": "FINAL_REVIEW"},
+        format="json",
+    )
+    assert roman_ur.status_code == 200
+    assert roman_ur.json()["topic_id"] == "draft_confirm_change"

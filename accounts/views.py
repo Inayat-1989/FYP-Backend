@@ -37,11 +37,13 @@ from accounts.serializers import (
     AdminRevokeAllSessionsSerializer,
     AdminSelfChangePINSerializer,
     AdminSessionSerializer,
+    AdminTokenRefreshSerializer,
 )
 from accounts.services import (
     change_own_pin,
     create_admin_account,
     initiate_password_login,
+    refresh_admin_session,
     resend_otp_challenge,
     reset_admin_pin,
     revoke_user_sessions,
@@ -138,6 +140,36 @@ class AdminOTPVerifyView(APIView):
         )
 
 
+def _attach_admin_auth_cookies(
+    response: Response,
+    *,
+    raw_access_token: str,
+    raw_refresh_token: str,
+) -> Response:
+    access_cookie = getattr(settings, "ADMIN_SESSION_COOKIE_NAME", "evoting_admin_session")
+    refresh_cookie = getattr(settings, "ADMIN_REFRESH_COOKIE_NAME", "evoting_admin_refresh")
+    access_max_age = getattr(settings, "ADMIN_ACCESS_TOKEN_TTL_MINUTES", 15) * 60
+    refresh_max_age = getattr(settings, "ADMIN_SESSION_MAX_HOURS", 8) * 3600
+    response.set_cookie(
+        key=access_cookie,
+        value=raw_access_token,
+        max_age=access_max_age,
+        httponly=True,
+        secure=not settings.DEBUG,
+        samesite="Lax",
+    )
+    response.set_cookie(
+        key=refresh_cookie,
+        value=raw_refresh_token,
+        max_age=refresh_max_age,
+        httponly=True,
+        secure=not settings.DEBUG,
+        samesite="Lax",
+    )
+    response["Cache-Control"] = "no-store"
+    return response
+
+
 class AdminPINVerifyView(APIView):
     """Layer 3 of 3-layer admin login: verify PIN and issue active revocable AdminSession."""
 
@@ -147,23 +179,25 @@ class AdminPINVerifyView(APIView):
 
     @extend_schema(
         tags=["Admin Auth (3-Layer)"],
-        summary="Layer 3: Verify Admin PIN & Issue Session",
+        summary="Layer 3: Verify Admin PIN & Issue Access (15m) + Refresh (8h) Tokens",
         request=AdminPINVerifySerializer,
         responses={200: AdminPINLoginResponseSerializer},
     )
     def post(self, request: Request) -> Response:
         serializer = AdminPINVerifySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        session, raw_token = verify_pin_and_issue_session(
+        session, raw_access_token, raw_refresh_token = verify_pin_and_issue_session(
             challenge_token=serializer.validated_data["challenge_token"],
             pin=serializer.validated_data["pin"],
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
         response_data = {
-            "access_token": raw_token,
+            "access_token": raw_access_token,
+            "refresh_token": raw_refresh_token,
             "token_type": "Bearer",
             "session_id": session.id,
+            "access_expires_at": session.access_expires_at or session.expires_at,
             "expires_at": session.expires_at,
             "user": session.user,
         }
@@ -171,17 +205,54 @@ class AdminPINVerifyView(APIView):
             AdminPINLoginResponseSerializer(response_data).data,
             status=status.HTTP_200_OK,
         )
-        cookie_name = getattr(settings, "ADMIN_SESSION_COOKIE_NAME", "evoting_admin_session")
-        max_age = getattr(settings, "ADMIN_SESSION_MAX_HOURS", 8) * 3600
-        response.set_cookie(
-            key=cookie_name,
-            value=raw_token,
-            max_age=max_age,
-            httponly=True,
-            secure=not settings.DEBUG,
-            samesite="Lax",
+        return _attach_admin_auth_cookies(
+            response,
+            raw_access_token=raw_access_token,
+            raw_refresh_token=raw_refresh_token,
         )
-        return response
+
+
+class AdminTokenRefreshView(APIView):
+    """Rotate short-lived admin access token (15m) using revocable refresh token or cookie (EVOT-65)."""
+
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+    throttle_scope = "admin_auth"
+
+    @extend_schema(
+        tags=["Admin Auth (3-Layer)"],
+        summary="Rotate Admin Access & Refresh Tokens",
+        request=AdminTokenRefreshSerializer,
+        responses={200: AdminPINLoginResponseSerializer},
+    )
+    def post(self, request: Request) -> Response:
+        serializer = AdminTokenRefreshSerializer(data=request.data or {})
+        serializer.is_valid(raise_exception=True)
+        refresh_cookie = getattr(settings, "ADMIN_REFRESH_COOKIE_NAME", "evoting_admin_refresh")
+        raw_refresh = serializer.validated_data.get("refresh_token") or request.COOKIES.get(refresh_cookie, "")
+        session, new_access_token, new_refresh_token = refresh_admin_session(
+            raw_refresh_token=raw_refresh,
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+        )
+        response_data = {
+            "access_token": new_access_token,
+            "refresh_token": new_refresh_token,
+            "token_type": "Bearer",
+            "session_id": session.id,
+            "access_expires_at": session.access_expires_at or session.expires_at,
+            "expires_at": session.expires_at,
+            "user": session.user,
+        }
+        response = Response(
+            AdminPINLoginResponseSerializer(response_data).data,
+            status=status.HTTP_200_OK,
+        )
+        return _attach_admin_auth_cookies(
+            response,
+            raw_access_token=new_access_token,
+            raw_refresh_token=new_refresh_token,
+        )
 
 
 class AdminLogoutView(APIView):
@@ -210,7 +281,10 @@ class AdminLogoutView(APIView):
             )
         response = Response({"detail": "Logged out successfully."}, status=status.HTTP_200_OK)
         cookie_name = getattr(settings, "ADMIN_SESSION_COOKIE_NAME", "evoting_admin_session")
+        refresh_cookie = getattr(settings, "ADMIN_REFRESH_COOKIE_NAME", "evoting_admin_refresh")
         response.delete_cookie(cookie_name)
+        response.delete_cookie(refresh_cookie)
+        response["Cache-Control"] = "no-store"
         return response
 
 

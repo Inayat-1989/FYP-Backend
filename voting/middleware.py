@@ -3,13 +3,19 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.utils import timezone
 
 from accounts.authentication import hash_session_token
-from core.enums import ElectionStatus
-from voting.models import VoterSession
+from core.enums import AssemblyType, ElectionStatus
+from voting.models import VoterSession, VotingParticipation
 
 VOTER_SESSION_PROTECTED_PREFIXES = (
     "/api/v1/voters/session/",
     "/api/v1/voting/ballots/me/",
     "/api/v1/voting/authorizations/",
+    "/api/v1/voting/progress/",
+)
+VOTING_ACTION_PREFIXES = (
+    "/api/v1/voting/ballots/me/",
+    "/api/v1/voting/authorizations/",
+    "/api/v1/voting/progress/",
 )
 BEARER_PREFIX = "bearer "
 
@@ -34,6 +40,37 @@ def _expired_response(request: HttpRequest, *, code: str, message: str, accessib
             },
         },
         status=401,
+    )
+
+
+def _both_votes_already_cast_response(request: HttpRequest, session: VoterSession) -> JsonResponse | None:
+    if not request.path.startswith(VOTING_ACTION_PREFIXES):
+        return None
+    cast_assemblies = set(
+        VotingParticipation.objects.filter(
+            election=session.voter.election,
+            voter=session.voter,
+        ).values_list("assembly_type", flat=True),
+    )
+    if AssemblyType.NATIONAL not in cast_assemblies or AssemblyType.PROVINCIAL not in cast_assemblies:
+        return None
+    session.revoke(reason="Both National and Provincial Assembly votes already cast.")
+    en_msg = "You have already cast both your National Assembly and Provincial Assembly votes."
+    ur_msg = "آپ قومی اور صوبائی اسمبلی دونوں کے ووٹ پہلے ہی کاسٹ کر چکے ہیں۔"
+    return JsonResponse(
+        {
+            "error": {
+                "code": "BOTH_VOTES_ALREADY_CAST",
+                "message": "Both NA and PA votes have already been cast for this election.",
+                "accessible_message": en_msg,
+                "details": {
+                    "accessible_message_en": en_msg,
+                    "accessible_message_ur": ur_msg,
+                },
+                "request_id": getattr(request, "request_id", None),
+            },
+        },
+        status=409,
     )
 
 
@@ -126,6 +163,10 @@ class TimedVoterSessionMiddleware:
                 message="The election is no longer open for voting.",
                 accessible_message="Voting has closed for this election.",
             )
+
+        both_cast_resp = _both_votes_already_cast_response(request, session)
+        if both_cast_resp is not None:
+            return both_cast_resp
 
         session.last_activity_at = timezone.now()
         session.save(update_fields=["last_activity_at", "updated_at"])

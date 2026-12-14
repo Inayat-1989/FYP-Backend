@@ -14,6 +14,7 @@ from accounts.views import (
     AdminRevokeAllOwnSessionsView,
     AdminSelfChangePINView,
     AdminSessionRevokeView,
+    AdminTokenRefreshView,
 )
 
 app_name = "accounts"
@@ -26,6 +27,7 @@ urlpatterns = [
     path("auth/login/otp/", AdminOTPVerifyView.as_view(), name="admin-login-otp"),
     path("auth/login/otp/resend/", AdminOTPResendView.as_view(), name="admin-login-otp-resend"),
     path("auth/login/pin/", AdminPINVerifyView.as_view(), name="admin-login-pin"),
+    path("auth/refresh/", AdminTokenRefreshView.as_view(), name="admin-token-refresh"),
     path("auth/logout/", AdminLogoutView.as_view(), name="admin-logout"),
     path("auth/me/", AdminMeView.as_view(), name="admin-me"),
     path("auth/change-pin/", AdminSelfChangePINView.as_view(), name="admin-change-pin"),

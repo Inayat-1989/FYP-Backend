@@ -3,7 +3,20 @@ from rest_framework import serializers
 from candidates.models import ElectionCandidate
 from constituencies.models import ElectionConstituency
 from core.enums import AssemblyType
+from voters.models import ParticipationStage
 from voting.models import AnonymousBallot
+
+
+class VoterParticipationProgressRequestSerializer(serializers.Serializer):
+    assembly_type = serializers.ChoiceField(choices=AssemblyType.choices)
+    stage = serializers.ChoiceField(choices=[ParticipationStage.DRAFT, ParticipationStage.CONFIRMED])
+
+
+class VoterParticipationProgressResponseSerializer(serializers.Serializer):
+    assembly_type = serializers.CharField()
+    stage = serializers.CharField(allow_null=True)
+    na_participation_stage = serializers.CharField(allow_null=True)
+    pa_participation_stage = serializers.CharField(allow_null=True)
 
 
 class BallotAuthorizationRequestSerializer(serializers.Serializer):

@@ -6,9 +6,11 @@ class AiInterpretRequestSerializer(serializers.Serializer):
     screen = serializers.ChoiceField(
         choices=[
             ("PRE_VOTING_LOGIN", "Pre-Voting Login"),
+            ("DASHBOARD", "Voter Dashboard"),
             ("NA_BALLOT", "NA Ballot"),
             ("PA_BALLOT", "PA Ballot"),
             ("CONFIRMATION", "Confirmation"),
+            ("FINAL_REVIEW", "Final Review"),
             ("RECEIPT", "Receipt"),
         ],
         default="PRE_VOTING_LOGIN",
@@ -27,9 +29,28 @@ class AiInterpretResponseSerializer(serializers.Serializer):
     spoken_feedback_ur = serializers.CharField()
 
 
+class AiConversationTurnSerializer(serializers.Serializer):
+    role = serializers.ChoiceField(choices=[("user", "User"), ("assistant", "Assistant")])
+    text = serializers.CharField(max_length=600, trim_whitespace=True)
+
+
 class AiAssistantRequestSerializer(serializers.Serializer):
     question = serializers.CharField(max_length=400, trim_whitespace=True)
     language = serializers.ChoiceField(choices=[("en", "English"), ("ur", "Urdu")], default="ur")
+    screen = serializers.ChoiceField(
+        choices=[
+            ("PRE_VOTING_LOGIN", "Pre-Voting Login"),
+            ("DASHBOARD", "Voter Dashboard"),
+            ("NA_BALLOT", "NA Ballot"),
+            ("PA_BALLOT", "PA Ballot"),
+            ("CONFIRMATION", "Confirmation"),
+            ("FINAL_REVIEW", "Final Review"),
+            ("RECEIPT", "Receipt"),
+        ],
+        required=False,
+        default="PRE_VOTING_LOGIN",
+    )
+    history = AiConversationTurnSerializer(many=True, required=False, default=list)
 
 
 class AiAssistantResponseSerializer(serializers.Serializer):

@@ -13,7 +13,7 @@ from core.enums import AssemblyType, ElectionStatus
 from core.exceptions import ConflictError, PreconditionFailedError
 from elections.models import Election
 from results.models import CandidateTally, ConstituencyResult
-from voters.models import Voter
+from voters.models import ParticipationStage, Voter
 from voting.models import AnonymousBallot, VotingParticipation
 
 RESULTS_VISIBLE_STATUSES = {
@@ -53,6 +53,29 @@ def get_live_turnout_summary(*, election: Election) -> dict[str, Any]:
         assembly_type=AssemblyType.PROVINCIAL,
     ).count()
 
+    def _stage_funnel(field_name: str, cast_count: int) -> dict[str, int]:
+        counts = dict(
+            Voter.objects.filter(election=election)
+            .values(field_name)
+            .annotate(c=Count("id"))
+            .values_list(field_name, "c"),
+        )
+        draft = counts.get(ParticipationStage.DRAFT, 0)
+        confirmed = counts.get(ParticipationStage.CONFIRMED, 0)
+        cast = max(cast_count, counts.get(ParticipationStage.CAST, 0))
+        not_started = max(0, total_registered - draft - confirmed - cast)
+        return {
+            "not_started": not_started,
+            "draft": draft,
+            "confirmed": confirmed,
+            "cast": cast,
+        }
+
+    participation_funnel = {
+        "na": _stage_funnel("na_participation_stage", na_participations),
+        "pa": _stage_funnel("pa_participation_stage", pa_participations),
+    }
+
     rows = []
     for ec in constituencies:
         p_count = participation_by_ec.get(ec.id, 0)
@@ -81,6 +104,7 @@ def get_live_turnout_summary(*, election: Election) -> dict[str, Any]:
         "materialized_voters_count": total_registered,
         "national_participation_count": na_participations,
         "provincial_participation_count": pa_participations,
+        "participation_funnel": participation_funnel,
         "constituencies": rows,
     }
 

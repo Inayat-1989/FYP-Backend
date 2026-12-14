@@ -78,6 +78,12 @@ class AdminSessionAuthentication(BaseAuthentication):
                 code="ADMIN_SESSION_IDLE_EXPIRED",
             )
 
+        if session.is_access_expired:
+            raise SessionExpiredError(
+                detail="Admin access token has expired. Refresh your session to continue.",
+                code="ADMIN_ACCESS_TOKEN_EXPIRED",
+            )
+
         if not session.user.is_active or session.user.is_locked_out:
             session.revoke(reason="Administrative account is inactive or locked.")
             raise AuthenticationError(

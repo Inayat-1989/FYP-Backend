@@ -85,5 +85,7 @@ class AiScopedAssistantView(APIView):
         result = answer_scoped_voting_question(
             question=serializer.validated_data["question"],
             language=serializer.validated_data["language"],
+            screen=serializer.validated_data.get("screen", "PRE_VOTING_LOGIN"),
+            history=serializer.validated_data.get("history", []),
         )
         return Response(AiAssistantResponseSerializer(result).data, status=status.HTTP_200_OK)

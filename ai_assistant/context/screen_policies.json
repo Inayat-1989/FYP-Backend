@@ -11,6 +11,17 @@
     ],
     "description": "Voter CNIC entry and fingerprint verification booth screen."
   },
+  "DASHBOARD": {
+    "allowed_actions": [
+      "CONFIRM",
+      "REPEAT",
+      "SWITCH_LANGUAGE",
+      "SIGN_OUT",
+      "OPEN_CHATBOT",
+      "CLARIFY"
+    ],
+    "description": "Verified voter minimal dashboard with timer, NA/PA status, and Vote Now."
+  },
   "NA_BALLOT": {
     "allowed_actions": [
       "SELECT_OPTION",
@@ -48,7 +59,18 @@
       "OPEN_CHATBOT",
       "CLARIFY"
     ],
-    "description": "Mandatory spoken read-back confirmation before blind-signed cast."
+    "description": "Mandatory spoken read-back confirmation before advancing."
+  },
+  "FINAL_REVIEW": {
+    "allowed_actions": [
+      "CONFIRM",
+      "BACK",
+      "REPEAT",
+      "SWITCH_LANGUAGE",
+      "OPEN_CHATBOT",
+      "CLARIFY"
+    ],
+    "description": "Final combined NA and PA review before blind-signed cast."
   },
   "RECEIPT": {
     "allowed_actions": [

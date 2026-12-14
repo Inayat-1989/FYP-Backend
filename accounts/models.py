@@ -152,6 +152,10 @@ class AdminOTPChallenge(NonDeletableModel, UUIDTimeStampedModel):
     def is_expired(self) -> bool:
         return timezone.now() >= self.expires_at
 
+    @property
+    def is_access_expired(self) -> bool:
+        return bool(self.access_expires_at and timezone.now() >= self.access_expires_at)
+
     def check_otp(self, raw_otp: str) -> bool:
         if not raw_otp:
             return False
@@ -177,8 +181,10 @@ class AdminSession(NonDeletableModel, UUIDTimeStampedModel):
         related_name="issued_session",
     )
     token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    refresh_token_hash = models.CharField(max_length=64, unique=True, null=True, blank=True, db_index=True)
     issued_at = models.DateTimeField(auto_now_add=True, db_index=True)
     last_activity_at = models.DateTimeField(default=timezone.now)
+    access_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     expires_at = models.DateTimeField(db_index=True)
     revoked_at = models.DateTimeField(null=True, blank=True, db_index=True)
     revoked_by = models.ForeignKey(
@@ -207,6 +213,10 @@ class AdminSession(NonDeletableModel, UUIDTimeStampedModel):
     @property
     def is_expired(self) -> bool:
         return timezone.now() >= self.expires_at
+
+    @property
+    def is_access_expired(self) -> bool:
+        return bool(self.access_expires_at and timezone.now() >= self.access_expires_at)
 
     @property
     def is_idle_expired(self) -> bool:

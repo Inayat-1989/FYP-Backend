@@ -27,6 +27,15 @@ class VoterSession(NonDeletableModel, UUIDTimeStampedModel):
         db_index=True,
     )
     token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    ballot_shuffle_seed = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text=(
+            "Ephemeral per-session seed for randomized NA/PA candidate numbering (EVOT-67). "
+            "Never linked to AnonymousBallot."
+        ),
+    )
     issued_at = models.DateTimeField(auto_now_add=True, db_index=True)
     last_activity_at = models.DateTimeField(default=timezone.now)
     expires_at = models.DateTimeField(db_index=True)

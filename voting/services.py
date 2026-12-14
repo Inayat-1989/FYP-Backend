@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from typing import Any
 
@@ -20,9 +21,56 @@ from core.exceptions import (
     DomainError,
     PreconditionFailedError,
 )
-from voters.models import Voter
+from voters.models import ParticipationStage, Voter
 from voting.models import AnonymousBallot, BallotIssuance, VoterSession, VotingParticipation
 from voting.selectors import get_voter_assembly_ballot_candidates, get_voter_participation_flags
+
+
+def _ensure_session_shuffle_seed(session: VoterSession) -> str:
+    if not session.ballot_shuffle_seed:
+        session.ballot_shuffle_seed = secrets.token_hex(16)
+        session.save(update_fields=["ballot_shuffle_seed", "updated_at"])
+    return session.ballot_shuffle_seed
+
+
+def _order_candidates_for_session(
+    candidates: list[ElectionCandidate],
+    *,
+    seed: str,
+    assembly_type: str,
+) -> list[ElectionCandidate]:
+    """Cryptographically randomize candidate ordering per VoterSession (EVOT-67; zero link to AnonymousBallot)."""
+    return sorted(
+        candidates,
+        key=lambda c: hashlib.sha256(f"{seed}:{assembly_type}:{c.id}".encode()).hexdigest(),
+    )
+
+
+def update_voter_participation_stage(
+    *,
+    session: VoterSession,
+    assembly_type: str,
+    stage: str,
+) -> dict[str, Any]:
+    """Record anonymous voter progress stage (DRAFT / CONFIRMED) with ZERO candidate linkage (EVOT-66)."""
+    if stage not in {ParticipationStage.DRAFT, ParticipationStage.CONFIRMED}:
+        raise DomainError(
+            detail="Progress stage must be DRAFT or CONFIRMED.",
+            code="INVALID_PARTICIPATION_STAGE",
+        )
+    with transaction.atomic():
+        voter = Voter.objects.select_for_update(of=("self",)).get(id=session.voter_id)
+        field = "na_participation_stage" if assembly_type == AssemblyType.NATIONAL else "pa_participation_stage"
+        current_stage = getattr(voter, field)
+        if current_stage != ParticipationStage.CAST:
+            setattr(voter, field, stage)
+            voter.save(update_fields=[field, "updated_at"])
+    return {
+        "assembly_type": assembly_type,
+        "stage": getattr(voter, field),
+        "na_participation_stage": voter.na_participation_stage,
+        "pa_participation_stage": voter.pa_participation_stage,
+    }
 
 
 def get_voter_ballots_overview(*, session: VoterSession) -> dict[str, Any]:
@@ -41,9 +89,42 @@ def get_voter_ballots_overview(*, session: VoterSession) -> dict[str, Any]:
 
     na_key = get_or_create_signing_key(election=voter.election, election_constituency=na_ec)
     pa_key = get_or_create_signing_key(election=voter.election, election_constituency=pa_ec)
+    shuffle_seed = _ensure_session_shuffle_seed(session)
 
     def _serialize_ballot(ec: ElectionConstituency, key: ConstituencySigningKey, *, voted: bool) -> dict[str, Any]:
-        candidates = list(get_voter_assembly_ballot_candidates(ec))
+        candidates = _order_candidates_for_session(
+            list(get_voter_assembly_ballot_candidates(ec)),
+            seed=shuffle_seed,
+            assembly_type=ec.assembly_type,
+        )
+        serialized_candidates = []
+        for idx, c in enumerate(candidates, start=1):
+            party_en = c.party.name if c.party else "Independent"
+            party_ur = c.party.name_ur if c.party else "آزاد امیدوار"
+            symbol_en = c.symbol.name
+            symbol_ur = c.symbol.name_ur or c.symbol.name
+            name_ur = c.candidate.full_name_ur or c.candidate.full_name
+            serialized_candidates.append(
+                {
+                    "id": str(c.id),
+                    "display_number": idx,
+                    "ballot_position": c.ballot_position,
+                    "full_name": c.candidate.full_name,
+                    "full_name_ur": c.candidate.full_name_ur,
+                    "party_name": party_en,
+                    "party_name_ur": party_ur,
+                    "symbol_name": symbol_en,
+                    "symbol_name_ur": c.symbol.name_ur,
+                    "tts_label": f"Number {idx}: {c.candidate.full_name}, {party_en}, electoral symbol {symbol_en}.",
+                    "tts_label_ur": f"نمبر {idx}: {name_ur}، {party_ur}، انتخابی نشان {symbol_ur}۔",
+                    "confirmation_prompt": (
+                        f"You selected number {idx}: {c.candidate.full_name} ({party_en}), symbol {symbol_en}."
+                    ),
+                    "confirmation_prompt_ur": (
+                        f"آپ نے نمبر {idx}، {name_ur}، {party_ur}، نشان {symbol_ur} منتخب کیا ہے۔"
+                    ),
+                },
+            )
         return {
             "election_constituency_id": str(ec.id),
             "constituency_code": ec.constituency.code,
@@ -51,28 +132,13 @@ def get_voter_ballots_overview(*, session: VoterSession) -> dict[str, Any]:
             "constituency_name_ur": ec.constituency.name_ur,
             "assembly_type": ec.assembly_type,
             "already_voted": voted,
+            "randomized_for_session": True,
             "signing_public_key": {
                 "public_modulus_hex": key.public_modulus_hex,
                 "public_exponent": key.public_exponent,
                 "key_fingerprint_sha256": key.key_fingerprint_sha256,
             },
-            "candidates": [
-                {
-                    "id": str(c.id),
-                    "ballot_position": c.ballot_position,
-                    "full_name": c.candidate.full_name,
-                    "full_name_ur": c.candidate.full_name_ur,
-                    "party_name": c.party.name if c.party else "Independent",
-                    "party_name_ur": c.party.name_ur if c.party else "آزاد امیدوار",
-                    "symbol_name": c.symbol.name,
-                    "symbol_name_ur": c.symbol.name_ur,
-                    "tts_label": c.tts_label,
-                    "tts_label_ur": c.tts_label_ur,
-                    "confirmation_prompt": c.confirmation_prompt,
-                    "confirmation_prompt_ur": c.confirmation_prompt_ur,
-                }
-                for c in candidates
-            ],
+            "candidates": serialized_candidates,
         }
 
     return {
@@ -82,6 +148,12 @@ def get_voter_ballots_overview(*, session: VoterSession) -> dict[str, Any]:
         "election_title_ur": voter.election.title_ur,
         "already_voted_na": flags["already_voted_na"],
         "already_voted_pa": flags["already_voted_pa"],
+        "na_participation_stage": (
+            ParticipationStage.CAST if flags["already_voted_na"] else voter.na_participation_stage
+        ),
+        "pa_participation_stage": (
+            ParticipationStage.CAST if flags["already_voted_pa"] else voter.pa_participation_stage
+        ),
         "national_ballot": _serialize_ballot(na_ec, na_key, voted=flags["already_voted_na"]),
         "provincial_ballot": _serialize_ballot(pa_ec, pa_key, voted=flags["already_voted_pa"]),
     }
@@ -169,6 +241,10 @@ def authorize_and_blind_sign_ballot(
             assembly_type=assembly_type,
             key_fingerprint=signing_key.key_fingerprint_sha256,
         )
+
+        stage_field = "na_participation_stage" if assembly_type == AssemblyType.NATIONAL else "pa_participation_stage"
+        setattr(voter, stage_field, ParticipationStage.CAST)
+        voter.save(update_fields=[stage_field, "updated_at"])
 
         record_audit_event(
             action="BALLOT_BLIND_AUTHORIZED",

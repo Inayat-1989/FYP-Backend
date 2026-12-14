@@ -10,6 +10,14 @@ class VoterStatus(models.TextChoices):
     SUSPENDED = "SUSPENDED", "Suspended"
 
 
+class ParticipationStage(models.TextChoices):
+    """Anonymous per-assembly voter progress stage (zero candidate linkage; EVOT-66 / ADR-012)."""
+
+    DRAFT = "DRAFT", "Draft"
+    CONFIRMED = "CONFIRMED", "Confirmed"
+    CAST = "CAST", "Cast"
+
+
 class WebAuthnChallengePurpose(models.TextChoices):
     REGISTRATION = "REGISTRATION", "Registration (Enrollment)"
     AUTHENTICATION = "AUTHENTICATION", "Authentication (Verification)"
@@ -184,6 +192,24 @@ class Voter(NonDeletableModel, AuditTrackedModel):
         choices=VoterStatus.choices,
         default=VoterStatus.ELIGIBLE,
         db_index=True,
+    )
+    na_participation_stage = models.CharField(  # noqa: DJ001
+        max_length=16,
+        choices=ParticipationStage.choices,
+        null=True,
+        blank=True,
+        default=None,
+        db_index=True,
+        help_text="Anonymous NA progress stage (NULL/DRAFT/CONFIRMED/CAST). Zero candidate linkage.",
+    )
+    pa_participation_stage = models.CharField(  # noqa: DJ001
+        max_length=16,
+        choices=ParticipationStage.choices,
+        null=True,
+        blank=True,
+        default=None,
+        db_index=True,
+        help_text="Anonymous PA progress stage (NULL/DRAFT/CONFIRMED/CAST). Zero candidate linkage.",
     )
 
     objects = NonDeletableManager()

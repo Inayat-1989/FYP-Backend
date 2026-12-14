@@ -11,11 +11,14 @@ from voting.serializers import (
     AnonymousBallotReceiptSerializer,
     BallotAuthorizationRequestSerializer,
     BallotAuthorizationResponseSerializer,
+    VoterParticipationProgressRequestSerializer,
+    VoterParticipationProgressResponseSerializer,
 )
 from voting.services import (
     authorize_and_blind_sign_ballot,
     cast_anonymous_ballot,
     get_voter_ballots_overview,
+    update_voter_participation_stage,
 )
 
 
@@ -33,6 +36,29 @@ class VoterBallotsOverviewView(APIView):
     def get(self, request: Request) -> Response:
         payload = get_voter_ballots_overview(session=request.auth)
         return Response(payload, status=status.HTTP_200_OK)
+
+
+class VoterParticipationProgressView(APIView):
+    """Update anonymous per-assembly participation stage (DRAFT / CONFIRMED) with zero candidate linkage."""
+
+    authentication_classes = [VoterSessionAuthentication]
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        tags=["Anonymous Voting (ADR-012)"],
+        summary="Update anonymous voter ballot progress stage (DRAFT / CONFIRMED; zero candidate data)",
+        request=VoterParticipationProgressRequestSerializer,
+        responses={200: VoterParticipationProgressResponseSerializer},
+    )
+    def patch(self, request: Request) -> Response:
+        serializer = VoterParticipationProgressRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = update_voter_participation_stage(
+            session=request.auth,
+            assembly_type=serializer.validated_data["assembly_type"],
+            stage=serializer.validated_data["stage"],
+        )
+        return Response(VoterParticipationProgressResponseSerializer(payload).data, status=status.HTTP_200_OK)
 
 
 class BallotAuthorizationView(APIView):

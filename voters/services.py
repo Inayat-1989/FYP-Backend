@@ -40,7 +40,26 @@ from voters.models import (
 )
 from voters.selectors import get_citizen_by_raw_cnic
 from voters.utils import encrypt_cnic
-from voting.models import VoterSession
+from voting.models import VoterSession, VotingParticipation
+
+
+def assert_voter_not_both_votes_cast(*, election: Election, citizen: NadraCitizen) -> None:
+    """Block voter login/access with 409 BOTH_VOTES_ALREADY_CAST once both NA & PA votes are cast (EVOT-66)."""
+    voter = Voter.objects.filter(election=election, citizen=citizen).first()
+    if voter is None:
+        return
+    cast_assemblies = set(
+        VotingParticipation.objects.filter(election=election, voter=voter).values_list("assembly_type", flat=True),
+    )
+    if AssemblyType.NATIONAL in cast_assemblies and AssemblyType.PROVINCIAL in cast_assemblies:
+        en_msg = "You have already cast both your National Assembly and Provincial Assembly votes for this election."
+        ur_msg = "آپ اس الیکشن میں قومی اور صوبائی اسمبلی دونوں کے ووٹ پہلے ہی کاسٹ کر چکے ہیں۔"
+        raise ConflictError(
+            detail=f"Voter has already cast both NA and PA ballots in election '{election.code}'.",
+            code="BOTH_VOTES_ALREADY_CAST",
+            accessible_message=en_msg,
+            details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
+        )
 
 
 def assert_citizen_eligible_for_voting(citizen: NadraCitizen) -> None:
@@ -444,6 +463,7 @@ def create_voter_auth_challenge(
                 details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
             )
         assert_citizen_eligible_for_voting(citizen)
+        assert_voter_not_both_votes_cast(election=open_election, citizen=citizen)
         active_creds = list(
             BiometricCredential.objects.filter(citizen=citizen, revoked_at__isnull=True).values_list(
                 "credential_id",
@@ -591,6 +611,7 @@ def verify_voter_auth_and_issue_session(
             elif credential is not None:
                 citizen = credential.citizen
                 assert_citizen_eligible_for_voting(citizen)
+                assert_voter_not_both_votes_cast(election=open_election, citizen=citizen)
                 voter = materialize_election_voter(election=open_election, citizen=citizen)
 
                 now = timezone.now()
@@ -604,11 +625,12 @@ def verify_voter_auth_and_issue_session(
                 )
 
                 raw_session_token = secrets.token_urlsafe(48)
-                max_minutes = getattr(settings, "VOTER_SESSION_MAX_MINUTES", 15)
+                max_minutes = getattr(settings, "VOTER_SESSION_MAX_MINUTES", 5)
                 voter_session = VoterSession.objects.create(
                     voter=voter,
                     auth_method=challenge.auth_method or AuthMethod.FINGERPRINT_FIRST,
                     token_hash=hash_session_token(raw_session_token),
+                    ballot_shuffle_seed=secrets.token_hex(16),
                     last_activity_at=now,
                     expires_at=now + timedelta(minutes=max_minutes),
                     ip_address=ip_address,

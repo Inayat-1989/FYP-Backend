@@ -1,42 +1,145 @@
 {
+  "system_context_summary": "Pakistan Accessible E-Voting System for visually impaired voters. Supports Urdu (default) and English via Tab or voice. Voters sign in with their 13-digit CNIC (typed or spoken) and laptop fingerprint sensor (Windows Hello WebAuthn). After verification, voters enter a minimal dashboard with a session countdown timer, NA and PA status, and a Vote Now button. Voters cast two separate ballots: National Assembly (NA) and Provincial Assembly (PA). Candidate lists are randomized per session and read sequentially (1..N) with full candidate name, party or independent status, and electoral symbol. Selecting a candidate saves it as Draft, confirming locks it as Confirmed (not yet cast) so voters can move back and forth freely between NA, PA, and Final Review. Only explicit confirmation on the Final Combined Review screen executes 2048-bit RSA blind-signing and casts both anonymous ballots with zero linkage between voter identity and candidate choice. After casting, a private confirmation screen displays zero candidate names and signs out automatically after 10 seconds.",
   "partisan_refusal": {
-    "en": "I am a neutral voting assistant and cannot recommend any candidate or political party. You may ask how to navigate, listen to options, or confirm your ballot.",
-    "ur": "میں ایک غیر جانبدار ووٹنگ معاون ہوں اور کسی امیدوار یا سیاسی جماعت کی سفارش نہیں کر سکتا۔ آپ ووٹ ڈالنے کے طریقے، بٹنوں یا رازداری کے بارے میں پوچھ سکتے ہیں۔"
+    "en": "I am a strictly neutral voting assistant, so I cannot recommend, rank, or support any candidate or political party. Your vote is completely your own choice. I can help you listen to candidates, navigate the screen, or understand how casting works.",
+    "ur": "میں ایک مکمل طور پر غیر جانبدار ووٹنگ معاون ہوں، اس لیے میں کسی امیدوار یا سیاسی جماعت کی سفارش یا حمایت نہیں کر سکتا۔ ووٹ آپ کا اپنا فیصلہ ہے۔ میں امیدواروں کو سننے، بٹن استعمال کرنے یا ووٹ ڈالنے کے طریقے میں آپ کی مدد کر سکتا ہوں۔"
   },
   "out_of_scope": {
-    "en": "I can only help with using this E-Voting System—such as entering your CNIC, fingerprint login, keyboard shortcuts, casting NA and PA ballots, and vote privacy.",
-    "ur": "میں صرف اس ای ووٹنگ سسٹم کے استعمال میں مدد کر سکتا ہوں، جیسے شناختی کارڈ درج کرنا، فنگر پرنٹ تصدیق، کی بورڈ بٹن، قومی اور صوبائی اسمبلی کا ووٹ ڈالنا، اور ووٹ کی رازداری۔"
+    "en": "I'm here specifically to help you use this E-Voting System—such as entering your CNIC, fingerprint verification, navigating NA and PA ballots, changing a choice before final cast, keyboard or voice controls, audio/zoom settings, and vote privacy. What part of voting can I help you with?",
+    "ur": "میں خاص طور پر اس ای ووٹنگ سسٹم میں آپ کی مدد کے لیے ہوں—جیسے شناختی کارڈ درج کرنا، فنگر پرنٹ تصدیق، قومی اور صوبائی اسمبلی کا ووٹ ڈالنا، حتمی کاسٹ سے پہلے انتخاب بدلنا، کی بورڈ یا آواز کے احکامات، آواز/زوم سیٹنگز اور ووٹ کی رازداری۔ ووٹنگ کے کس مرحلے میں آپ کو مدد چاہیے؟"
+  },
+  "screen_guidance": {
+    "PRE_VOTING_LOGIN": {
+      "en": "You are on the Voter Sign In screen. Type or speak your 13-digit CNIC number, then press Enter (or say Confirm). Once verified, place your finger on the laptop fingerprint sensor to enter your private booth. Press Tab anytime to switch between Urdu and English, or Escape to clear.",
+      "ur": "آپ اس وقت ووٹر لاگ ان اسکرین پر ہیں۔ اپنا تیرہ ہندسوں کا شناختی کارڈ نمبر ٹائپ کریں یا بولیں، پھر انٹر دبائیں۔ تصدیق کے بعد لیپ ٹاپ کے فنگر پرنٹ سینسر پر انگلی رکھیں۔ زبان بدلنے کے لیے ٹیب اور نمبر مٹانے کے لیے اسکیپ دبائیں۔"
+    },
+    "DASHBOARD": {
+      "en": "You are on your Verified Voter Dashboard. It shows your remaining session timer and your National Assembly (NA) and Provincial Assembly (PA) ballot status. Press Enter or say 'Vote Now' to begin with your National Assembly ballot.",
+      "ur": "آپ اپنے تصدیق شدہ ووٹر ڈیش بورڈ پر ہیں۔ یہاں آپ کا باقی سیشن ٹائمر اور قومی و صوبائی اسمبلی کی حیثیت نظر آ رہی ہے۔ ووٹنگ شروع کرنے کے لیے انٹر دبائیں یا 'ووٹ دیں' بولیں۔"
+    },
+    "NA_BALLOT": {
+      "en": "You are on the National Assembly (NA) ballot. Candidates are shown in randomized order (1 to N) and read aloud with their name, party, and electoral symbol. Speak a number, press keys 1–9, use Arrow keys, or click a row to choose your candidate, then press Enter to confirm.",
+      "ur": "آپ قومی اسمبلی (NA) کے بیلٹ پیپر پر ہیں۔ امیدوار بے ترتیب نمبروں سے دکھائے اور سنائے جا رہے ہیں۔ امیدوار کا نمبر بولیں، کی بورڈ سے نمبر دبائیں، ایرو بٹن استعمال کریں یا قطار پر کلک کریں، پھر تصدیق کے لیے انٹر دبائیں۔"
+    },
+    "PA_BALLOT": {
+      "en": "You are on the Provincial Assembly (PA) ballot. Your NA choice is safely saved as Confirmed (not cast yet). Speak a candidate number, press keys 1–9, use Arrow keys, or click a row to choose your PA candidate, then press Enter to continue to Final Review.",
+      "ur": "آپ صوبائی اسمبلی (PA) کے بیلٹ پیپر پر ہیں۔ آپ کا قومی اسمبلی کا انتخاب محفوظ ہے لیکن ابھی کاسٹ نہیں ہوا۔ صوبائی امیدوار کا نمبر بولیں یا کی بورڈ سے منتخب کریں، پھر حتمی جائزے کے لیے انٹر دبائیں۔"
+    },
+    "CONFIRMATION": {
+      "en": "You are on a confirmation step. Listen carefully to the candidate name, party, and symbol read back to you. Press Enter or say 'Yes' to confirm and move forward, or press Escape / say 'Back' to change your choice.",
+      "ur": "آپ تصدیق کے مرحلے پر ہیں۔ امیدوار کا نام، جماعت اور انتخابی نشان غور سے سنیں۔ تصدیق کر کے آگے بڑھنے کے لیے انٹر دبائیں یا 'ہاں' بولیں، یا تبدیلی کے لیے اسکیپ دبائیں۔"
+    },
+    "FINAL_REVIEW": {
+      "en": "You are on the Final Combined Review screen. Both your confirmed National Assembly and Provincial Assembly choices are read back together. Press Enter or say 'Yes' to cast both anonymous ballots now, or press Escape / click Change to edit either choice first.",
+      "ur": "آپ حتمی جائزہ اسکرین پر ہیں۔ یہاں آپ کے قومی اور صوبائی اسمبلی دونوں منتخب امیدوار ایک ساتھ سنائے جا رہے ہیں۔ دونوں خفیہ ووٹ کاسٹ کرنے کے لیے انٹر دبائیں یا 'ہاں' بولیں، یا تبدیلی کے لیے اسکیپ دبائیں۔"
+    },
+    "RECEIPT": {
+      "en": "Your votes have been cast anonymously and securely! For your privacy, no candidate names are shown on screen. The booth will sign out automatically in 10 seconds, or you can press Enter to exit right away.",
+      "ur": "آپ کے دونوں ووٹ مکمل رازداری کے ساتھ کاسٹ ہو چکے ہیں! حفاظتی وجوہات کی بنا پر اسکرین پر کسی امیدوار کا نام نہیں دکھایا جاتا۔ دس سیکنڈ میں خودکار لاگ آؤٹ ہو جائے گا، یا فوراً نکلنے کے لیے انٹر دبائیں۔"
+    }
   },
   "topics": [
     {
+      "id": "greeting",
+      "keywords": ["hello", "hi", "hey", "salam", "salaam", "assalam", "good morning", "good evening", "السلام", "سلام", "ہیلو", "ہائے", "آداب"],
+      "en": "Assalam-o-Alaikum! I am your Voting Help Assistant. I can guide you step by step through CNIC and fingerprint sign-in, choosing your National and Provincial Assembly candidates, voice or keyboard controls, audio/zoom settings, and vote privacy. How can I help you?",
+      "ur": "السلام علیکم! میں آپ کا ووٹنگ مددگار اسسٹنٹ ہوں۔ میں شناختی کارڈ اور فنگر پرنٹ لاگ ان، قومی اور صوبائی اسمبلی کے ووٹ، آواز یا کی بورڈ کنٹرولز، آواز/زوم سیٹنگز اور ووٹ کی رازداری میں آپ کی قدم بہ قدم رہنمائی کر سکتا ہوں۔ میں آپ کی کیا مدد کروں؟"
+    },
+    {
+      "id": "capabilities_help",
+      "keywords": ["what can you do", "help me", "how do you work", "guide me", "kya kar sakte", "madad", "kia help", "کون ہو", "کیا مدد", "رہنمائی", "بتاؤ", "سمجھاؤ"],
+      "en": "I can explain every part of this E-Voting System: how to sign in with CNIC and fingerprint, how to listen to and pick NA and PA candidates by voice or keyboard, how Draft/Confirmed/Final Cast works, how to adjust speech speed, volume, text zoom, or high-contrast mode, and how your vote stays mathematically anonymous. Just ask!",
+      "ur": "میں اس ای ووٹنگ سسٹم کے ہر حصے کے بارے میں بتا سکتا ہوں: شناختی کارڈ اور فنگر پرنٹ سے لاگ ان، آواز یا کی بورڈ سے قومی و صوبائی امیدوار منتخب کرنا، ڈرافٹ اور حتمی کاسٹ کا فرق، آواز کی رفتار، والیوم، زوم یا ہائی کنٹراسٹ بدلنا، اور ووٹ کی مکمل رازداری۔ بے جھجک پوچھیں!"
+    },
+    {
+      "id": "gratitude_goodbye",
+      "keywords": ["thank", "thanks", "shukriya", "shukria", "bye", "ok got it", "jazakallah", "شکریہ", "مہربانی", "جزاک اللہ", "الوداع", "ٹھیک ہے"],
+      "en": "You're very welcome! Press Escape anytime to close this assistant and continue voting, or press F1 whenever you need help again.",
+      "ur": "آپ کا بہت شکریہ! اس مددگار کو بند کر کے ووٹنگ جاری رکھنے کے لیے کسی بھی وقت اسکیپ دبائیں، یا دوبارہ مدد کے لیے ایف ون دبائیں۔"
+    },
+    {
       "id": "privacy_anonymity",
-      "keywords": ["secret", "private", "anonymous", "privacy", "trace", "track", "blind", "راز", "خفیہ", "پتہ", "شناخت"],
-      "en": "Your vote is mathematically anonymous. After verifying your fingerprint, your ballot token is blind-signed so the system cannot link your CNIC or identity to your chosen candidate.",
-      "ur": "آپ کا ووٹ مکمل طور پر خفیہ ہے۔ فنگر پرنٹ کی تصدیق کے بعد آپ کا بیلٹ ٹوکن خفیہ دستخط سے جاری ہوتا ہے، اس لیے نظام آپ کے شناختی کارڈ کو آپ کے منتخب امیدوار سے ہرگز نہیں جوڑ سکتا۔"
+      "keywords": ["secret", "private", "anonymous", "privacy", "trace", "track", "blind", "rsa", "link", "who knows", "kisi ko pata", "khufiya", "raaz", "راز", "خفیہ", "پتہ", "شناخت", "رازداری", "گمنام"],
+      "en": "Your vote is mathematically anonymous using 2048-bit RSA blind signatures. After fingerprint verification, the system blind-signs a one-time ballot token without ever seeing it, and your cast ballot is submitted without any voter ID or session header—so no admin, developer, or database query can ever link your CNIC to your chosen candidate.",
+      "ur": "آپ کا ووٹ جدید خفیہ دستخط (RSA Blind Signature) کی مدد سے مکمل طور پر گمنام رہتا ہے۔ فنگر پرنٹ تصدیق کے بعد نظام آپ کے بیلٹ ٹوکن پر دیکھے بغیر دستخط کرتا ہے اور ووٹ بغیر کسی شناختی لنک کے جمع ہوتا ہے، اس لیے کوئی ایڈمن یا ڈیٹابیس بھی آپ کے شناختی کارڈ کو آپ کے امیدوار سے نہیں جوڑ سکتا۔"
     },
     {
       "id": "how_to_login",
-      "keywords": ["cnic", "login", "sign in", "fingerprint", "sensor", "شناختی", "لاگ ان", "فنگر", "انگلی"],
-      "en": "To sign in, type your 13-digit CNIC number and press Enter. Once verified as an eligible voter, touch the laptop fingerprint sensor to enter your private booth.",
-      "ur": "لاگ ان کرنے کے لیے اپنا تیرہ ہندسوں کا شناختی کارڈ نمبر درج کریں اور انٹر بٹن دبائیں۔ اہلیت کی تصدیق کے بعد لیپ ٹاپ کے فنگر پرنٹ سینسر پر انگلی رکھیں۔"
+      "keywords": ["cnic", "login", "sign in", "enter", "13 digit", "id card", "shanakhti", "card number", "شناختی", "لاگ ان", "نمبر", "داخل"],
+      "en": "To sign in, type or speak your 13-digit CNIC number (hyphens are added automatically) and press Enter. The system checks your eligibility, then prompts you to touch the laptop fingerprint sensor to enter your private voting booth.",
+      "ur": "لاگ ان کرنے کے لیے اپنا تیرہ ہندسوں کا شناختی کارڈ نمبر ٹائپ کریں یا بولیں اور انٹر دبائیں۔ اہلیت کی تصدیق کے بعد لیپ ٹاپ کے فنگر پرنٹ سینسر پر انگلی رکھ کر اپنے نجی بوتھ میں داخل ہوں۔"
     },
     {
-      "id": "keyboard_controls",
-      "keywords": ["key", "button", "keyboard", "tab", "escape", "esc", "repeat", "بٹن", "کی بورڈ", "ٹیب", "اسکیپ", "آر", "دوبارہ"],
-      "en": "Use Enter or Space to confirm, Tab to switch between Urdu and English, R to repeat instructions, Escape to go back or clear, and Arrow keys to scroll candidates.",
-      "ur": "تصدیق کے لیے انٹر یا اسپیس، اردو اور انگریزی بدلنے کے لیے ٹیب، ہدایات دوبارہ سننے کے لیے آر، واپس جانے یا مٹانے کے لیے اسکیپ، اور امیدواروں میں آگے پیچھے جانے کے لیے ایرو بٹن استعمال کریں۔"
+      "id": "fingerprint_biometric",
+      "keywords": ["fingerprint", "biometric", "sensor", "thumb", "finger", "windows hello", "scan", "not working", "not enrolled", "angootha", "ungli", "فنگر", "انگلی", "انگوٹھا", "بائیومیٹرک", "سینسر"],
+      "en": "This booth uses the laptop's built-in fingerprint sensor (Windows Hello) to verify your identity—CNIC alone is never enough. If your fingerprint is not enrolled yet or fails to scan, press Enter to retry or ask the polling officer to enroll your fingerprint in the Admin Portal.",
+      "ur": "یہ بوتھ آپ کی شناخت کی تصدیق کے لیے لیپ ٹاپ کا بلٹ ان فنگر پرنٹ سینسر استعمال کرتا ہے—صرف شناختی کارڈ کافی نہیں۔ اگر فنگر پرنٹ رجسٹر نہیں یا اسکین ناکام ہو تو دوبارہ کوشش کے لیے انٹر دبائیں یا پولنگ افسر سے رجسٹریشن کروائیں۔"
     },
     {
       "id": "how_to_vote_na_pa",
-      "keywords": ["vote", "ballot", "national", "provincial", "na", "pa", "candidate", "ووٹ", "بیلٹ", "قومی", "صوبائی", "امیدوار"],
-      "en": "You cast two independent ballots: one for the National Assembly and one for the Provincial Assembly. Listen to numbered options, say or press the option number, and confirm after read-back.",
-      "ur": "آپ دو الگ الگ ووٹ ڈالتے ہیں: ایک قومی اسمبلی اور ایک صوبائی اسمبلی کا۔ امیدواروں کے نمبر سنیں، اپنا مطلوبہ نمبر بولیں یا دبائیں، اور دوبارہ سن کر تصدیق کریں۔"
+      "keywords": ["vote", "ballot", "national", "provincial", "na", "pa", "candidate", "symbol", "party", "kaise", "dalna", "dalun", "ووٹ", "بیلٹ", "قومی", "صوبائی", "امیدوار", "نشان", "کیسے"],
+      "en": "You cast two ballots in one smooth flow: first National Assembly (NA), then Provincial Assembly (PA). On each ballot, candidates are listed in randomized order with their name, party (or Independent), flag, and electoral symbol. Listen to them, choose by speaking a number, pressing keys 1–9, using Arrow keys, or clicking a row, confirm each assembly, and then give final confirmation to cast both ballots together.",
+      "ur": "آپ ایک آسان ترتیب میں دو ووٹ ڈالتے ہیں: پہلے قومی اسمبلی (NA) اور پھر صوبائی اسمبلی (PA)۔ ہر بیلٹ پر امیدواروں کا نام، جماعت یا آزاد حیثیت، جھنڈا اور انتخابی نشان بے ترتیب نمبروں کے ساتھ سنایا جاتا ہے۔ نمبر بول کر، کی بورڈ دبا کر یا کلک کر کے انتخاب کریں، دونوں کی تصدیق کریں اور حتمی اسکرین پر دونوں ووٹ کاسٹ کریں۔"
+    },
+    {
+      "id": "draft_confirm_change",
+      "keywords": ["draft", "confirm", "change", "edit", "mistake", "wrong", "undo", "go back", "badal", "galti", "tabdeel", "تبدیل", "غلطی", "ڈرافٹ", "تصدیق", "واپس", "بدل"],
+      "en": "You can freely change your mind anytime before Final Cast! Selecting a candidate saves it as Draft. Confirming NA moves you to PA without casting yet. On the Final Review screen, both NA and PA choices are read back together—you can press Escape or click Change to edit either choice. Only confirming on the Final Review screen permanently casts your ballots.",
+      "ur": "حتمی کاسٹ سے پہلے آپ کسی بھی وقت اپنا انتخاب بدل سکتے ہیں! امیدوار منتخب کرنے پر وہ ڈرافٹ بنتا ہے۔ قومی اسمبلی کی تصدیق کے بعد بھی ووٹ ابھی کاسٹ نہیں ہوتا۔ حتمی جائزے پر دونوں انتخاب دوبارہ سنائے جاتے ہیں جہاں آپ اسکیپ دبا کر یا تبدیلی کے بٹن سے کوئی بھی ووٹ بدل سکتے ہیں۔"
+    },
+    {
+      "id": "randomized_order",
+      "keywords": ["random", "order", "number", "numbering", "shuffle", "position", "tarteeb", "بے ترتیب", "ترتیب", "نمبرنگ"],
+      "en": "To prevent ballot-position bias and protect shoulder-surfing privacy, candidate numbers (1 to N) are cryptographically randomized for every voter session. Always listen to the full candidate name, party, and symbol read aloud with each number.",
+      "ur": "رازداری اور شفافیت کے لیے ہر ووٹر سیشن میں امیدواروں کے نمبر (1 سے آخر تک) بے ترتیب کیے جاتے ہیں۔ اس لیے ہمیشہ ہر نمبر کے ساتھ امیدوار کا پورا نام، جماعت اور انتخابی نشان غور سے سنیں۔"
+    },
+    {
+      "id": "keyboard_controls",
+      "keywords": ["key", "button", "keyboard", "shortcut", "tab", "escape", "esc", "repeat", "arrow", "space", "enter", "بٹن", "کی بورڈ", "شارٹ کٹ", "ٹیب", "اسکیپ", "آر", "ایرو", "انٹر"],
+      "en": "Every control works by keyboard: Enter or Space confirms, Escape goes back or clears, R repeats guidance, Tab switches Urdu and English, keys 1–9 or Arrow Up/Down choose candidates, V mutes or unmutes voice, [ and ] adjust volume, S changes speech speed, minus and plus zoom text, B dims screen brightness, H toggles High-Contrast mode, M toggles the microphone, L signs out when logged in, and F1 opens or closes this assistant.",
+      "ur": "ہر سہولت کی بورڈ سے کام کرتی ہے: تصدیق کے لیے انٹر یا اسپیس، واپس جانے کے لیے اسکیپ، دوبارہ سننے کے لیے آر، زبان کے لیے ٹیب، امیدواروں کے لیے 1 سے 9 یا ایرو بٹن، آواز میوٹ کے لیے وی، والیوم کے لیے [ اور ]، آواز کی رفتار کے لیے ایس، زوم کے لیے مائنس اور پلس، اسکرین کم روشنی کے لیے بی، ہائی کنٹراسٹ کے لیے ایچ، مائیک کے لیے ایم، لاگ آؤٹ کے لیے ایل، اور اس مددگار کے لیے ایف ون دبائیں۔"
+    },
+    {
+      "id": "voice_microphone",
+      "keywords": ["voice", "mic", "microphone", "speak", "speech", "talk", "wake word", "listen", "bol", "awaaz se", "مائیک", "بول کر", "آواز سے", "سننا"],
+      "en": "Voice control is built in and echo-safe: the microphone automatically pauses while the system speaks so there are no audio loops. You can say numbers (1, 2, 3), 'Next', 'Back', 'Repeat', 'Confirm', 'Urdu', 'English', or say 'Hey' / 'Madad' anytime to open this assistant. Press M or click the Mic button to pause or resume voice input.",
+      "ur": "وائس کنٹرول خودکار اور ایکو سے محفوظ ہے: جب سسٹم بولتا ہے تو مائیک خود رک جاتا ہے۔ آپ نمبر (ایک، دو، تین)، 'اگلا'، 'واپس'، 'دوبارہ'، 'ہاں'، 'اردو'، 'انگریزی' بول سکتے ہیں، یا کسی بھی وقت 'مدد' بول کر یہ اسسٹنٹ کھول سکتے ہیں۔ مائیک آن یا آف کرنے کے لیے ایم دبائیں۔"
+    },
+    {
+      "id": "audio_speed_volume",
+      "keywords": ["speed", "fast", "slow", "volume", "loud", "quiet", "mute", "sound", "tts", "audio", "awaaz", "tez", "ahista", "رفتار", "والیوم", "آواز", "تیز", "آہستہ", "میوٹ", "خاموش"],
+      "en": "Press V anytime to mute or unmute voice guidance, press [ to lower volume or ] to raise volume (20% to 100%), and press S to cycle speech speed between 0.5x, 1x, 1.5x, and 2x. You can also say 'mute', 'volume up', 'volume down', or 'change speed', or click the top header buttons.",
+      "ur": "آواز بند یا چالو کرنے کے لیے وی (V)، والیوم کم کرنے کے لیے [ یا زیادہ کرنے کے لیے ]، اور آواز کی رفتار 0.5x، 1x، 1.5x یا 2x بدلنے کے لیے ایس (S) دبائیں۔ آپ بول کر یا اوپری ہیڈر کے بٹنوں سے بھی یہ تبدیلیاں کر سکتے ہیں۔"
+    },
+    {
+      "id": "visual_contrast_zoom",
+      "keywords": ["contrast", "brightness", "dim", "dark", "black", "yellow", "zoom", "text size", "font", "bigger", "smaller", "blind", "low vision", "bara", "chota", "ہائی کنٹراسٹ", "روشنی", "زوم", "سائز", "بڑا", "چھوٹا", "نظر"],
+      "en": "Press H for AAA High-Contrast black-and-gold mode, press B to dim or restore screen brightness, and press minus (-) or plus (+) to scale Urdu and English text between 100%, 125%, and 150%.",
+      "ur": "ہائی کنٹراسٹ بلیک اینڈ گولڈ موڈ کے لیے ایچ (H)، اسکرین کی روشنی کم یا معمول پر لانے کے لیے بی (B)، اور تحریر کا سائز 100%، 125% یا 150% کرنے کے لیے مائنس (-) یا پلس (+) دبائیں۔"
+    },
+    {
+      "id": "language_switch",
+      "keywords": ["language", "urdu", "english", "switch", "translate", "zaban", "زبان", "اردو", "انگریزی", "بدلنا"],
+      "en": "You can switch between Urdu and English at any time by pressing the Tab key, clicking the language toggle in the top header, or saying 'Urdu' or 'English'. Both on-screen text and voice narration switch instantly.",
+      "ur": "آپ کسی بھی وقت ٹیب بٹن دبا کر، ہیڈر میں زبان کے بٹن پر کلک کر کے، یا 'اردو' یا 'انگریزی' بول کر زبان بدل سکتے ہیں۔ اسکرین کی تحریر اور آواز دونوں فوراً تبدیل ہو جائیں گی۔"
     },
     {
       "id": "session_timeout",
-      "keywords": ["time", "timeout", "expire", "logout", "sign out", "وقت", "ختم", "بند"],
-      "en": "For your booth privacy, your voting session closes automatically if left idle, and you can also sign out immediately after casting your ballots.",
-      "ur": "آپ کی رازداری کے لیے، اگر کچھ دیر کوئی عمل نہ ہو تو ووٹنگ سیشن خودکار طور پر بند ہو جاتا ہے، اور ووٹ ڈالنے کے بعد آپ فوراً بوتھ بند کر سکتے ہیں۔"
+      "keywords": ["time", "timer", "timeout", "expire", "logout", "sign out", "exit", "minutes", "waqt", "وقت", "ٹائمر", "ختم", "لاگ آؤٹ", "بند"],
+      "en": "For booth privacy, your session has an active countdown timer shown at the top. If time runs out or you leave the booth idle, the session automatically logs out and clears all in-memory selections. After casting, the booth signs out automatically in 10 seconds, or you can press Enter to exit immediately.",
+      "ur": "بوتھ کی رازداری کے لیے اوپر سیشن کا ٹائمر چلتا رہتا ہے۔ وقت ختم ہونے یا غیر فعال رہنے پر سیشن خودکار بند ہو جاتا ہے اور تمام عارضی انتخاب صاف ہو جاتے ہیں۔ ووٹ کاسٹ کرنے کے بعد 10 سیکنڈ میں خودکار لاگ آؤٹ ہو جاتا ہے، یا آپ انٹر دبا کر فوراً نکل سکتے ہیں۔"
+    },
+    {
+      "id": "eligibility_errors",
+      "keywords": ["eligible", "eligibility", "not found", "already voted", "deceased", "disabled", "closed", "error", "problem", "issue", "masla", "اہلیت", "مسئلہ", "خرابی", "پہلے ووٹ", "بند"],
+      "en": "Only active, eligible visually impaired voters registered in the NADRA citizen list with an enrolled fingerprint can sign in during an open election. If you have already cast both NA and PA votes, the system prevents duplicate voting. If you see an eligibility or CNIC error, please contact the polling officer.",
+      "ur": "صرف فعال اور اہل بصارت سے محروم ووٹرز جن کا شناختی کارڈ نادرا فہرست میں درج اور فنگر پرنٹ رجسٹر ہو، کھلے الیکشن کے دوران لاگ ان کر سکتے ہیں۔ اگر آپ دونوں ووٹ پہلے ڈال چکے ہوں تو دوبارہ ووٹنگ ممکن نہیں۔ کسی بھی خرابی کی صورت میں پولنگ افسر سے رابطہ کریں۔"
+    },
+    {
+      "id": "receipt_confirmation",
+      "keywords": ["receipt", "proof", "slip", "confirm cast", "did my vote count", "count", "raseed", "رسید", "ثبوت", "شمار"],
+      "en": "Once you confirm on the Final Review screen, both anonymous ballots are cryptographically verified and recorded in the ballot box. To protect you against coercion or shoulder-surfing, the final screen confirms success without showing candidate names.",
+      "ur": "حتمی جائزہ اسکرین پر تصدیق کے بعد آپ کے دونوں خفیہ ووٹ محفوظ طریقے سے بیلٹ باکس میں شمار ہو جاتے ہیں۔ آپ کی حفاظت اور رازداری کے لیے آخری اسکرین پر کسی امیدوار کا نام ظاہر نہیں کیا جاتا۔"
     }
   ]
 }

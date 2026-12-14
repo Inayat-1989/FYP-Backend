@@ -22,6 +22,7 @@ from core.exceptions import (
     DomainError,
     RolePrivilegeError,
     ServiceUnavailableError,
+    SessionExpiredError,
 )
 from core.resilience import execute_with_retry
 
@@ -645,11 +646,13 @@ def _complete_pin_challenge_and_issue_session(
     challenge: AdminOTPChallenge,
     ip_address: str | None,
     user_agent: str,
-) -> tuple[AdminSession, str]:
+) -> tuple[AdminSession, str, str]:
     user = challenge.user
     now = timezone.now()
+    access_minutes = getattr(settings, "ADMIN_ACCESS_TOKEN_TTL_MINUTES", 15)
     max_hours = getattr(settings, "ADMIN_SESSION_MAX_HOURS", 8)
-    raw_session_token = secrets.token_urlsafe(48)
+    raw_access_token = secrets.token_urlsafe(48)
+    raw_refresh_token = secrets.token_urlsafe(48)
 
     challenge.stage = AdminAuthStage.COMPLETED
     challenge.completed_at = now
@@ -663,8 +666,10 @@ def _complete_pin_challenge_and_issue_session(
     issued_session = AdminSession.objects.create(
         user=user,
         challenge=challenge,
-        token_hash=hash_session_token(raw_session_token),
+        token_hash=hash_session_token(raw_access_token),
+        refresh_token_hash=hash_session_token(raw_refresh_token),
         last_activity_at=now,
+        access_expires_at=now + timedelta(minutes=access_minutes),
         expires_at=now + timedelta(hours=max_hours),
         ip_address=ip_address,
         user_agent=user_agent,
@@ -680,7 +685,7 @@ def _complete_pin_challenge_and_issue_session(
         user_agent=user_agent,
         metadata={"challenge_id": str(challenge.id), "role": user.role},
     )
-    return issued_session, raw_session_token
+    return issued_session, raw_access_token, raw_refresh_token
 
 
 def verify_pin_and_issue_session(
@@ -689,11 +694,12 @@ def verify_pin_and_issue_session(
     pin: str,
     ip_address: str | None,
     user_agent: str,
-) -> tuple[AdminSession, str]:
+) -> tuple[AdminSession, str, str]:
     """Layer 3: Verify administrative PIN for an OTP_VERIFIED challenge and issue an AdminSession."""
     error: DomainError | None = None
     issued_session: AdminSession | None = None
-    raw_session_token = ""
+    raw_access_token = ""
+    raw_refresh_token = ""
 
     with transaction.atomic():
         challenge = (
@@ -776,7 +782,7 @@ def verify_pin_and_issue_session(
                 user_agent=user_agent,
             )
         else:
-            issued_session, raw_session_token = _complete_pin_challenge_and_issue_session(
+            issued_session, raw_access_token, raw_refresh_token = _complete_pin_challenge_and_issue_session(
                 challenge=challenge,
                 ip_address=ip_address,
                 user_agent=user_agent,
@@ -786,7 +792,97 @@ def verify_pin_and_issue_session(
         raise error
     if issued_session is None:
         raise DomainError(detail="Failed to issue administrative session.", code="SESSION_ISSUE_ERROR")
-    return issued_session, raw_session_token
+    return issued_session, raw_access_token, raw_refresh_token
+
+
+def refresh_admin_session(
+    *,
+    raw_refresh_token: str,
+    ip_address: str | None,
+    user_agent: str,
+) -> tuple[AdminSession, str, str]:
+    """Rotate short-lived access token (15m) & refresh token backed by revocable AdminSession (EVOT-65)."""
+    token_clean = (raw_refresh_token or "").strip()
+    if not token_clean:
+        raise AuthenticationError(
+            detail="A valid refresh token is required.",
+            code="REFRESH_TOKEN_REQUIRED",
+        )
+
+    error: DomainError | None = None
+    refreshed_session: AdminSession | None = None
+    new_access_token = ""
+    new_refresh_token = ""
+
+    with transaction.atomic():
+        session = (
+            AdminSession.objects.select_for_update(of=("self",))
+            .select_related("user")
+            .filter(refresh_token_hash=hash_session_token(token_clean))
+            .first()
+        )
+        if session is None:
+            error = AuthenticationError(
+                detail="Invalid or already-rotated refresh token.",
+                code="INVALID_REFRESH_TOKEN",
+            )
+        elif session.is_revoked:
+            error = SessionExpiredError(
+                detail="Admin session has been revoked. Please sign in again.",
+                code="ADMIN_SESSION_REVOKED",
+            )
+        elif session.is_expired:
+            session.revoke(reason="Absolute session timeout exceeded during refresh.")
+            error = SessionExpiredError(
+                detail="Admin refresh session has expired. Please sign in again.",
+                code="ADMIN_SESSION_EXPIRED",
+            )
+        elif session.is_idle_expired:
+            session.revoke(reason="Idle session timeout exceeded during refresh.")
+            error = SessionExpiredError(
+                detail="Admin session expired due to inactivity. Please sign in again.",
+                code="ADMIN_SESSION_IDLE_EXPIRED",
+            )
+        elif not session.user.is_active or session.user.is_locked_out:
+            session.revoke(reason="Administrative account is inactive or locked.")
+            error = AuthenticationError(
+                detail="Administrative account is inactive or locked.",
+                code="ADMIN_ACCOUNT_INACTIVE_OR_LOCKED",
+            )
+        else:
+            now = timezone.now()
+            access_minutes = getattr(settings, "ADMIN_ACCESS_TOKEN_TTL_MINUTES", 15)
+            new_access_token = secrets.token_urlsafe(48)
+            new_refresh_token = secrets.token_urlsafe(48)
+            session.token_hash = hash_session_token(new_access_token)
+            session.refresh_token_hash = hash_session_token(new_refresh_token)
+            session.access_expires_at = now + timedelta(minutes=access_minutes)
+            session.last_activity_at = now
+            session.save(
+                update_fields=[
+                    "token_hash",
+                    "refresh_token_hash",
+                    "access_expires_at",
+                    "last_activity_at",
+                    "updated_at",
+                ],
+            )
+            record_audit_event(
+                action="ADMIN_SESSION_REFRESHED",
+                resource_type="AdminSession",
+                resource_id=str(session.id),
+                actor=session.user,
+                reason="Rotated short-lived admin access and refresh tokens.",
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            refreshed_session = session
+
+    if error is not None:
+        raise error
+    if refreshed_session is None:
+        raise AuthenticationError(detail="Unable to refresh admin session.")
+    return refreshed_session, new_access_token, new_refresh_token
 
 
 def change_own_pin(

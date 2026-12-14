@@ -120,6 +120,7 @@ class AdminSessionSerializer(serializers.ModelSerializer):
             "username",
             "issued_at",
             "last_activity_at",
+            "access_expires_at",
             "expires_at",
             "revoked_at",
             "revocation_reason",
@@ -132,10 +133,18 @@ class AdminSessionSerializer(serializers.ModelSerializer):
 
 class AdminPINLoginResponseSerializer(serializers.Serializer):
     access_token = serializers.CharField()
+    refresh_token = serializers.CharField()
     token_type = serializers.CharField()
     session_id = serializers.UUIDField()
+    access_expires_at = serializers.DateTimeField()
     expires_at = serializers.DateTimeField()
     user = AdministrativeUserSerializer()
+
+
+class AdminTokenRefreshSerializer(serializers.Serializer):
+    """Refresh token input (optional when HttpOnly refresh cookie is sent)."""
+
+    refresh_token = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class AdminMeResponseSerializer(serializers.Serializer):

@@ -3,7 +3,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from accounts.authentication import hash_session_token
@@ -31,6 +31,7 @@ from voters.biometrics import (
 )
 from voters.models import (
     BiometricCredential,
+    BlockSerialAssignment,
     NadraCitizen,
     Voter,
     VoterPollingAssignment,
@@ -97,6 +98,85 @@ def assert_citizen_eligible_for_voting(citizen: NadraCitizen) -> None:
         )
 
 
+def sync_block_serial_assignment(
+    *,
+    citizen: NadraCitizen,
+    actor: AdministrativeUser | None,
+) -> BlockSerialAssignment:
+    """Atomically reserve (block_code, serial_number) -> citizen, rejecting duplicate per-block serials (EVOT-90)."""
+    conflict = (
+        BlockSerialAssignment.objects.select_for_update()
+        .select_related("block_code", "citizen")
+        .filter(block_code=citizen.block_code, serial_number=citizen.serial_number)
+        .exclude(citizen=citizen)
+        .first()
+    )
+    if conflict is not None:
+        block_label = conflict.block_code.code
+        en_msg = (
+            f"Serial number {citizen.serial_number} is already assigned in block {block_label}. "
+            "Please enter a different serial number."
+        )
+        ur_msg = (
+            f"بلاک {block_label} میں سیریل نمبر {citizen.serial_number} پہلے ہی کسی اور شہری کو تفویض ہے۔ "
+            "براہ کرم کوئی اور سیریل نمبر درج کریں۔"
+        )
+        raise ConflictError(
+            detail=(
+                f"Serial number {citizen.serial_number} is already assigned in block '{block_label}' "
+                f"to citizen '{conflict.citizen.masked_cnic}'."
+            ),
+            code="DUPLICATE_BLOCK_SERIAL_NUMBER",
+            accessible_message=en_msg,
+            details={
+                "field": "serial_number",
+                "block_code": block_label,
+                "serial_number": citizen.serial_number,
+                "accessible_message_en": en_msg,
+                "accessible_message_ur": ur_msg,
+            },
+        )
+
+    existing_for_citizen = BlockSerialAssignment.objects.select_for_update().filter(citizen=citizen).first()
+    try:
+        if existing_for_citizen is None:
+            assignment = BlockSerialAssignment.objects.create(
+                block_code=citizen.block_code,
+                serial_number=citizen.serial_number,
+                citizen=citizen,
+                created_by=actor,
+                updated_by=actor,
+            )
+        else:
+            if (
+                existing_for_citizen.block_code_id != citizen.block_code_id
+                or existing_for_citizen.serial_number != citizen.serial_number
+            ):
+                existing_for_citizen.block_code = citizen.block_code
+                existing_for_citizen.serial_number = citizen.serial_number
+                existing_for_citizen.updated_by = actor
+                existing_for_citizen.save(update_fields=["block_code", "serial_number", "updated_by", "updated_at"])
+            assignment = existing_for_citizen
+    except IntegrityError as exc:
+        block_label = citizen.block_code.code
+        en_msg = f"Serial number {citizen.serial_number} is already assigned in block {block_label}."
+        ur_msg = f"بلاک {block_label} میں سیریل نمبر {citizen.serial_number} پہلے ہی تفویض ہے۔"
+        raise ConflictError(
+            detail=f"Duplicate block serial number ({block_label}, {citizen.serial_number}).",
+            code="DUPLICATE_BLOCK_SERIAL_NUMBER",
+            accessible_message=en_msg,
+            details={
+                "field": "serial_number",
+                "block_code": block_label,
+                "serial_number": citizen.serial_number,
+                "accessible_message_en": en_msg,
+                "accessible_message_ur": ur_msg,
+            },
+        ) from exc
+    else:
+        return assignment
+
+
 def create_or_update_nadra_citizen(
     *,
     actor: AdministrativeUser | None,
@@ -104,7 +184,7 @@ def create_or_update_nadra_citizen(
     ip_address: str | None = None,
     user_agent: str = "",
 ) -> tuple[NadraCitizen, bool]:
-    """Create a NadraCitizen with encrypted CNIC and HMAC lookup hash (never stores plaintext CNIC)."""
+    """Create a NadraCitizen with encrypted CNIC, HMAC lookup hash, and unique block serial (EVOT-90)."""
     normalized_cnic = normalize_cnic(validated_data["cnic"])
     lookup_hash = compute_cnic_lookup_hash(normalized_cnic)
     encrypted_cnic = encrypt_cnic(normalized_cnic)
@@ -134,6 +214,7 @@ def create_or_update_nadra_citizen(
             created_by=actor,
             updated_by=actor,
         )
+        sync_block_serial_assignment(citizen=citizen, actor=actor)
         record_audit_event(
             action="NADRA_CITIZEN_CREATED",
             resource_type="NadraCitizen",
@@ -142,7 +223,12 @@ def create_or_update_nadra_citizen(
             reason=f"Registered NADRA citizen '{citizen.full_name}' ({citizen.masked_cnic}).",
             ip_address=ip_address,
             user_agent=user_agent,
-            metadata={"is_disabled": citizen.is_disabled, "is_deceased": citizen.is_deceased},
+            metadata={
+                "is_disabled": citizen.is_disabled,
+                "is_deceased": citizen.is_deceased,
+                "block_code": citizen.block_code.code,
+                "serial_number": citizen.serial_number,
+            },
         )
     return citizen, True
 
@@ -175,6 +261,7 @@ def update_nadra_citizen(
                 setattr(citizen, field, validated_data[field])
         citizen.updated_by = actor
         citizen.save()
+        sync_block_serial_assignment(citizen=citizen, actor=actor)
 
         if not citizen.is_eligible_for_mvp_voting:
             now = timezone.now()
@@ -625,7 +712,7 @@ def verify_voter_auth_and_issue_session(
                 )
 
                 raw_session_token = secrets.token_urlsafe(48)
-                max_minutes = getattr(settings, "VOTER_SESSION_MAX_MINUTES", 5)
+                max_minutes = getattr(settings, "VOTER_SESSION_MAX_MINUTES", 10)
                 voter_session = VoterSession.objects.create(
                     voter=voter,
                     auth_method=challenge.auth_method or AuthMethod.FINGERPRINT_FIRST,

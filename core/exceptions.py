@@ -10,6 +10,152 @@ from rest_framework.response import Response
 
 logger = logging.getLogger("evoting.exceptions")
 
+# Single Source of Truth for Bilingual Voter-Safe Error Messages (EN + UR).
+# Guarantees Urdu TTS NEVER receives an untranslated English error message.
+BILINGUAL_ERROR_CATALOG: dict[str, tuple[str, str]] = {
+    "CITIZEN_NOT_FOUND": (
+        "This CNIC number was not found in the voter register. Please check your 13 digits and try again.",
+        "یہ شناختی کارڈ نمبر ووٹر ریکارڈ میں موجود نہیں ہے۔ براہ کرم اپنا تیرہ ہندسوں کا نمبر چیک کر کے دوبارہ درج کریں۔",  # noqa: E501
+    ),
+    "CITIZEN_NOT_DISABLED_MVP": (
+        "Sorry, this CNIC is not registered as a visually impaired or eligible voter for this booth.",
+        "معذرت، آپ کا شناختی کارڈ بصارت سے محروم یا معذور ووٹر کے طور پر درج نہیں ہے، اس لیے آپ لاگ ان نہیں کر سکتے۔",
+    ),
+    "CITIZEN_DECEASED": (
+        "This CNIC record is marked deceased and cannot be used to sign in.",
+        "یہ شناختی کارڈ ریکارڈ وفات شدہ کے طور پر درج ہے، اس لیے لاگ ان ممکن نہیں۔",
+    ),
+    "BIOMETRIC_NOT_ENROLLED": (
+        "Your fingerprint is not enrolled on this booth yet. Please ask the polling officer to enroll it.",
+        "آپ کا فنگر پرنٹ ابھی رجسٹر نہیں ہوا۔ براہ کرم پولنگ افسر سے اپنا فنگر پرنٹ رجسٹر کروائیں۔",
+    ),
+    "BIOMETRIC_VERIFICATION_FAILED": (
+        "Your fingerprint could not be verified. Please place your finger firmly and try again.",
+        "آپ کے فنگر پرنٹ کی تصدیق نہ ہو سکی۔ براہ کرم اپنی انگلی اچھی طرح رکھ کر دوبارہ کوشش کریں۔",
+    ),
+    "NO_OPEN_ELECTION": (
+        "No election is currently open for voting. Please wait for the polling officer.",
+        "اس وقت کوئی الیکشن ووٹنگ کے لیے کھلا نہیں ہے۔ براہ کرم پولنگ افسر کا انتظار کریں۔",
+    ),
+    "ELECTION_NOT_OPEN": (
+        "Voting is not currently open for this election.",
+        "اس الیکشن میں فی الحال ووٹنگ کھلی نہیں ہے۔",
+    ),
+    "VOTER_INELIGIBLE": (
+        "You are not currently registered as eligible for this election.",
+        "آپ فی الحال اس الیکشن کے لیے اہل ووٹر کے طور پر درج نہیں ہیں۔",
+    ),
+    "SESSION_EXPIRED": (
+        "Your voting session has ended for security. Please sign in again.",
+        "حفاظت کی خاطر آپ کا ووٹنگ سیشن ختم ہو گیا ہے۔ براہ کرم دوبارہ لاگ ان کریں۔",
+    ),
+    "AUTHENTICATION_FAILED": (
+        "Sign-in failed. Please verify your details and try again.",
+        "لاگ ان ناکام ہو گیا۔ براہ کرم اپنی معلومات چیک کر کے دوبارہ کوشش کریں۔",
+    ),
+    "NOT_AUTHENTICATED": (
+        "Please sign in first before continuing.",
+        "آگے بڑھنے سے پہلے براہ کرم لاگ ان کریں۔",
+    ),
+    "AUTH_STAGE_VIOLATION": (
+        "Please complete the previous sign-in step first.",
+        "براہ کرم پہلے پچھلا تصدیقی مرحلہ مکمل کریں۔",
+    ),
+    "ALREADY_VOTED": (
+        "Your vote has already been recorded for this assembly.",
+        "اس اسمبلی کے لیے آپ کا ووٹ پہلے ہی درج ہو چکا ہے۔",
+    ),
+    "BALLOT_ALREADY_AUTHORIZED": (
+        "Your ballot for this assembly has already been issued.",
+        "اس اسمبلی کے لیے آپ کا بیلٹ پہلے ہی جاری ہو چکا ہے۔",
+    ),
+    "BALLOT_ALREADY_CAST": (
+        "This ballot has already been cast.",
+        "یہ ووٹ پہلے ہی کاسٹ کیا جا چکا ہے۔",
+    ),
+    "INVALID_BLIND_SIGNATURE": (
+        "Ballot security verification failed. Please retry casting your vote.",
+        "ووٹ کی حفاظتی تصدیق ناکام ہو گئی۔ براہ کرم دوبارہ کوشش کریں۔",
+    ),
+    "VALIDATION_ERROR": (
+        "Some entered details are invalid. Please review and try again.",
+        "درج کی گئی معلومات درست نہیں ہیں۔ براہ کرم چیک کر کے دوبارہ کوشش کریں۔",
+    ),
+    "RATE_LIMIT_EXCEEDED": (
+        "Too many attempts were made. Please pause a moment and try again.",
+        "بہت زیادہ کوششیں کی گئی ہیں۔ براہ کرم تھوڑا انتظار کر کے دوبارہ کوشش کریں۔",
+    ),
+    "THROTTLED": (
+        "Too many attempts were made. Please pause a moment and try again.",
+        "بہت زیادہ کوششیں کی گئی ہیں۔ براہ کرم تھوڑا انتظار کر کے دوبارہ کوشش کریں۔",
+    ),
+    "ACCOUNT_LOCKED": (
+        "This account is temporarily locked. Please wait or contact a polling officer.",
+        "یہ اکاؤنٹ عارضی طور پر بند ہے۔ براہ کرم انتظار کریں یا پولنگ افسر سے رابطہ کریں۔",
+    ),
+    "PERMISSION_DENIED": (
+        "You do not have permission to perform this action.",
+        "آپ کو اس عمل کی اجازت نہیں ہے۔",
+    ),
+    "INSUFFICIENT_ROLE_PRIVILEGE": (
+        "You do not have permission to perform this action.",
+        "آپ کو اس عمل کی اجازت نہیں ہے۔",
+    ),
+    "NOT_FOUND": (
+        "The requested record could not be found.",
+        "مطلوبہ ریکارڈ نہیں مل سکا۔",
+    ),
+    "RESOURCE_CONFLICT": (
+        "This action conflicts with an existing record. Please refresh and check.",
+        "یہ عمل موجودہ ریکارڈ سے متصادم ہے۔ براہ کرم دوبارہ چیک کریں۔",
+    ),
+    "IMMUTABLE_RECORD": (
+        "This record is protected and cannot be changed or removed.",
+        "یہ ریکارڈ محفوظ ہے اور اسے تبدیل یا حذف نہیں کیا جا سکتا۔",
+    ),
+    "ELECTION_FROZEN": (
+        "This election is locked and cannot be edited.",
+        "یہ الیکشن مقفل ہے اور اس میں تبدیلی ممکن نہیں۔",
+    ),
+    "TTS_SYNTHESIS_UNAVAILABLE": (
+        "Voice audio is temporarily busy. Please try again in a moment.",
+        "آواز کا نظام عارضی طور پر مصروف ہے۔ براہ کرم لمحے بعد دوبارہ کوشش کریں۔",
+    ),
+    "SERVICE_UNAVAILABLE": (
+        "The system is temporarily busy. Please try again in a moment.",
+        "نظام عارضی طور پر مصروف ہے۔ براہ کرم لمحے بعد دوبارہ کوشش کریں۔",
+    ),
+    "INTERNAL_SERVER_ERROR": (
+        "An unexpected system error occurred. Please try again or ask the polling officer.",
+        "نظام میں غیر متوقع خرابی پیش آئی ہے۔ براہ کرم دوبارہ کوشش کریں یا پولنگ افسر سے مدد لیں۔",
+    ),
+}
+
+DEFAULT_URDU_ERROR_FALLBACK = "معذرت، یہ عمل مکمل نہ ہو سکا۔ براہ کرم دوبارہ کوشش کریں یا پولنگ افسر سے مدد لیں۔"
+
+
+def _resolve_bilingual_messages(
+    *,
+    code: str,
+    accessible_message: str,
+    details: object,
+) -> tuple[str, str]:
+    normalized = code.upper()
+    explicit_en = (
+        details.get("accessible_message_en").strip()
+        if isinstance(details, dict) and isinstance(details.get("accessible_message_en"), str)
+        else ""
+    )
+    explicit_ur = (
+        details.get("accessible_message_ur").strip()
+        if isinstance(details, dict) and isinstance(details.get("accessible_message_ur"), str)
+        else ""
+    )
+    catalog_entry = BILINGUAL_ERROR_CATALOG.get(normalized)
+    en_msg = explicit_en or (catalog_entry[0] if catalog_entry else accessible_message) or accessible_message
+    ur_msg = explicit_ur or (catalog_entry[1] if catalog_entry else DEFAULT_URDU_ERROR_FALLBACK)
+    return en_msg, ur_msg
+
 
 class DomainError(APIException):
     """Base domain exception producing a structured, accessible, machine-readable JSON error envelope."""
@@ -174,12 +320,19 @@ def _build_error_response(
     request_id: str | None,
     http_status: int,
 ) -> Response:
+    accessible_en, accessible_ur = _resolve_bilingual_messages(
+        code=code,
+        accessible_message=accessible_message,
+        details=details,
+    )
     return Response(
         {
             "error": {
                 "code": code.upper(),
                 "message": message,
                 "accessible_message": accessible_message,
+                "accessible_message_en": accessible_en,
+                "accessible_message_ur": accessible_ur,
                 "details": details,
                 "request_id": request_id,
             },
@@ -258,11 +411,18 @@ def custom_exception_handler(exc: Exception, context: dict) -> Response | None:
         details = explicit_details
 
     accessible_message = getattr(exc, "accessible_message", None) or message
+    accessible_en, accessible_ur = _resolve_bilingual_messages(
+        code=str(error_code),
+        accessible_message=accessible_message,
+        details=details,
+    )
     response.data = {
         "error": {
             "code": error_code,
             "message": message,
             "accessible_message": accessible_message,
+            "accessible_message_en": accessible_en,
+            "accessible_message_ur": accessible_ur,
             "details": details,
             "request_id": request_id,
         },

@@ -1,8 +1,9 @@
 import uuid
 
 from django.conf import settings
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 class NonDeletableQuerySet(models.QuerySet):
@@ -14,6 +15,23 @@ class NonDeletableQuerySet(models.QuerySet):
 
 class NonDeletableManager(models.Manager.from_queryset(NonDeletableQuerySet)):
     """Default manager blocking bulk deletes on protected models."""
+
+
+class SoftDeletableQuerySet(NonDeletableQuerySet):
+    """QuerySet for soft-deletable models (blocks hard delete; supports active/deleted filtering)."""
+
+    def active(self):
+        return self.filter(is_deleted=False)
+
+    def deleted(self):
+        return self.filter(is_deleted=True)
+
+
+class SoftDeletableManager(models.Manager.from_queryset(SoftDeletableQuerySet)):
+    """Default manager returning only active (non-soft-deleted) records while still blocking hard deletes."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(is_deleted=False)
 
 
 class ImmutableQuerySet(NonDeletableQuerySet):
@@ -88,3 +106,49 @@ class AuditTrackedModel(UUIDTimeStampedModel):
 
     class Meta:
         abstract = True
+
+
+class SoftDeletableAuditModel(NonDeletableModel, AuditTrackedModel):
+    """Tier-C master/draft model supporting traceable soft-delete + optimistic version while blocking hard delete."""
+
+    is_deleted = models.BooleanField(default=False, db_index=True)
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="%(app_label)s_%(class)s_deleted",
+    )
+    deletion_reason = models.TextField(blank=True)
+    version = models.PositiveIntegerField(default=1)
+
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
+
+    class Meta:
+        abstract = True
+
+    def soft_delete(self, *, actor, reason: str) -> None:
+        cleaned_reason = (reason or "").strip()
+        if not cleaned_reason:
+            raise ValidationError("A deletion reason is required to soft-delete an electoral record.")
+        if self.is_deleted:
+            return
+        self.is_deleted = True
+        self.deleted_at = timezone.now()
+        self.deleted_by = actor
+        self.deletion_reason = cleaned_reason
+        self.updated_by = actor
+        self.version = (self.version or 1) + 1
+        self.save(
+            update_fields=[
+                "is_deleted",
+                "deleted_at",
+                "deleted_by",
+                "deletion_reason",
+                "updated_by",
+                "version",
+                "updated_at",
+            ],
+        )

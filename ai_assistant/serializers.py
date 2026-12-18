@@ -66,6 +66,61 @@ class AiAssistantResponseSerializer(serializers.Serializer):
 class AiHealthResponseSerializer(serializers.Serializer):
     status = serializers.CharField()
     brain_provider = serializers.CharField()
+    llm_provider = serializers.CharField()
+    llm_fallback_provider = serializers.CharField()
+    stt_provider = serializers.CharField()
+    stt_enabled = serializers.BooleanField()
     fast_path_enabled = serializers.BooleanField()
     ballot_transcript_logging = serializers.BooleanField()
     supported_languages = serializers.ListField(child=serializers.CharField())
+
+
+class AiUnifiedRouteRequestSerializer(serializers.Serializer):
+    utterance = serializers.CharField(max_length=400, trim_whitespace=True)
+    screen = serializers.ChoiceField(
+        choices=[
+            ("PRE_VOTING_LOGIN", "Pre-Voting Login"),
+            ("DASHBOARD", "Voter Dashboard"),
+            ("NA_BALLOT", "NA Ballot"),
+            ("PA_BALLOT", "PA Ballot"),
+            ("CONFIRMATION", "Confirmation"),
+            ("FINAL_REVIEW", "Final Review"),
+            ("RECEIPT", "Receipt"),
+        ],
+        default="PRE_VOTING_LOGIN",
+    )
+    language = serializers.ChoiceField(choices=[("en", "English"), ("ur", "Urdu")], default="ur")
+    option_count = serializers.IntegerField(min_value=1, max_value=25, required=False, default=9)
+    source = serializers.ChoiceField(
+        choices=[("voice_command", "Voice Command"), ("chat_drawer", "Chat Drawer")],
+        required=False,
+        default="voice_command",
+    )
+    screen_state = serializers.DictField(required=False, default=dict)
+    history = AiConversationTurnSerializer(many=True, required=False, default=list)
+
+
+class AiUnifiedRouteResponseSerializer(serializers.Serializer):
+    mode = serializers.ChoiceField(choices=[("ACTION", "Action"), ("ANSWER", "Answer"), ("CLARIFY", "Clarify")])
+    action = serializers.CharField(allow_null=True)
+    payload = serializers.DictField()
+    reply = serializers.CharField()
+    reply_en = serializers.CharField()
+    reply_ur = serializers.CharField()
+    confidence = serializers.FloatField()
+    layer = serializers.CharField()
+    topic_id = serializers.CharField(allow_blank=True)
+    refused_partisan = serializers.BooleanField()
+    grounded = serializers.BooleanField()
+    language = serializers.CharField()
+
+
+class AiSttTranscribeRequestSerializer(serializers.Serializer):
+    audio = serializers.FileField()
+    language = serializers.ChoiceField(choices=[("en", "English"), ("ur", "Urdu")], default="ur")
+
+
+class AiSttTranscribeResponseSerializer(serializers.Serializer):
+    transcript = serializers.CharField(allow_blank=True)
+    language = serializers.CharField()
+    provider = serializers.CharField()

@@ -65,6 +65,7 @@ def create_political_party(
             name=validated_data["name"].strip(),
             name_ur=validated_data.get("name_ur", "").strip(),
             short_name=validated_data.get("short_name", "").strip(),
+            flag_image=validated_data.get("flag_image") or "",
             is_independent_group=validated_data.get("is_independent_group", False),
             is_active=validated_data.get("is_active", True),
             created_by=actor,
@@ -90,12 +91,14 @@ def create_electoral_symbol(
     user_agent: str = "",
 ) -> ElectoralSymbol:
     with transaction.atomic():
+        uploaded_symbol = validated_data.get("symbol_image")
         symbol = ElectoralSymbol.objects.create(
             code=validated_data["code"].strip().upper(),
             name=validated_data["name"].strip(),
             name_ur=validated_data.get("name_ur", "").strip(),
             party=validated_data.get("party"),
             image_path=validated_data.get("image_path", "").strip(),
+            symbol_image=uploaded_symbol or "",
             tts_label=validated_data["tts_label"].strip(),
             tts_label_ur=validated_data.get("tts_label_ur", "").strip(),
             accessible_description=validated_data["accessible_description"].strip(),
@@ -104,6 +107,9 @@ def create_electoral_symbol(
             created_by=actor,
             updated_by=actor,
         )
+        if symbol.symbol_image and not symbol.image_path:
+            symbol.image_path = symbol.symbol_image.name
+            symbol.save(update_fields=["image_path", "updated_at"])
         record_audit_event(
             action="ELECTORAL_SYMBOL_CREATED",
             resource_type="ElectoralSymbol",

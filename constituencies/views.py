@@ -34,13 +34,14 @@ from constituencies.services import (
     update_election_constituency,
 )
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
+from governance.mixins import GovernedMasterMixin
 
 
 @extend_schema_view(
     list=extend_schema(tags=["Constituencies & Geography"], summary="List NA/PA constituencies"),
     retrieve=extend_schema(tags=["Constituencies & Geography"], summary="Retrieve a constituency"),
 )
-class ConstituencyViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
+class ConstituencyViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.ModelViewSet):
     serializer_class = ConstituencySerializer
     permission_classes = [ReadOnlyForViewerPermission, BlockDeletePermission]
     filterset_fields = ["assembly_type", "province", "district", "is_active", "parent_na_constituency"]
@@ -48,6 +49,7 @@ class ConstituencyViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     ordering_fields = ["code", "name", "assembly_type", "created_at"]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     protected_resource_name = "Constituency"
+    governed_model_name = "Constituency"
 
     def get_queryset(self):
         return get_constituencies_queryset()
@@ -86,10 +88,14 @@ class ConstituencyViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         constituency = self.get_object()
         serializer = ConstituencyUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_update(request=request, instance=constituency, validated_data=data)
+        if queued is not None:
+            return queued
         updated = update_constituency(
             actor=request.user,
             constituency=constituency,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -100,7 +106,7 @@ class ConstituencyViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     list=extend_schema(tags=["Constituencies & Geography"], summary="List electoral block codes"),
     retrieve=extend_schema(tags=["Constituencies & Geography"], summary="Retrieve a block code"),
 )
-class BlockCodeViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
+class BlockCodeViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.ModelViewSet):
     serializer_class = BlockCodeSerializer
     permission_classes = [ReadOnlyForViewerPermission, BlockDeletePermission]
     filterset_fields = ["province", "city", "district", "is_active"]
@@ -108,6 +114,7 @@ class BlockCodeViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     ordering_fields = ["code", "city", "province", "created_at"]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     protected_resource_name = "BlockCode"
+    governed_model_name = "BlockCode"
 
     def get_queryset(self):
         return get_block_codes_queryset()
@@ -146,7 +153,11 @@ class BlockCodeViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         block = self.get_object()
         serializer = BlockCodeUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        for field, value in serializer.validated_data.items():
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_update(request=request, instance=block, validated_data=data)
+        if queued is not None:
+            return queued
+        for field, value in data.items():
             setattr(block, field, value)
         block.updated_by = request.user
         block.save()

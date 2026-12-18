@@ -13,6 +13,7 @@ from blind_crypto.services import (
     verify_unblinded_signature,
 )
 from candidates.models import ElectionCandidate
+from candidates.serializers import _media_url_for_file
 from constituencies.models import ElectionConstituency
 from core.enums import AssemblyType, ElectionStatus
 from core.exceptions import (
@@ -22,7 +23,14 @@ from core.exceptions import (
     PreconditionFailedError,
 )
 from voters.models import ParticipationStage, Voter
-from voting.models import AnonymousBallot, BallotIssuance, VoterSession, VotingParticipation
+from voting.models import (
+    GENESIS_BALLOT_HASH,
+    AnonymousBallot,
+    BallotIssuance,
+    VoterSession,
+    VotingParticipation,
+    compute_anonymous_ballot_hash,
+)
 from voting.selectors import get_voter_assembly_ballot_candidates, get_voter_participation_flags
 
 
@@ -104,6 +112,8 @@ def get_voter_ballots_overview(*, session: VoterSession) -> dict[str, Any]:
             symbol_en = c.symbol.name
             symbol_ur = c.symbol.name_ur or c.symbol.name
             name_ur = c.candidate.full_name_ur or c.candidate.full_name
+            party_flag_url = _media_url_for_file(c.party.flag_image) if c.party else None
+            symbol_image_url = _media_url_for_file(c.symbol.symbol_image, c.symbol.image_path)
             serialized_candidates.append(
                 {
                     "id": str(c.id),
@@ -113,8 +123,10 @@ def get_voter_ballots_overview(*, session: VoterSession) -> dict[str, Any]:
                     "full_name_ur": c.candidate.full_name_ur,
                     "party_name": party_en,
                     "party_name_ur": party_ur,
+                    "party_flag_url": party_flag_url,
                     "symbol_name": symbol_en,
                     "symbol_name_ur": c.symbol.name_ur,
+                    "symbol_image_url": symbol_image_url,
                     "tts_label": f"Number {idx}: {c.candidate.full_name}, {party_en}, electoral symbol {symbol_en}.",
                     "tts_label_ur": f"نمبر {idx}: {name_ur}، {party_ur}، انتخابی نشان {symbol_ur}۔",
                     "confirmation_prompt": (
@@ -322,6 +334,9 @@ def cast_anonymous_ballot(
 
     try:
         with transaction.atomic():
+            # Lock the constituency row to serialize SHA-256 chain sequence assignment cleanly (ADR-024)
+            ElectionConstituency.objects.select_for_update().get(id=election_constituency.id)
+
             if AnonymousBallot.objects.filter(token_hash=token_hash).exists():
                 en_msg = "This ballot token has already been used to cast a vote."
                 ur_msg = "یہ بیلٹ ٹوکن پہلے ہی ووٹ ڈالنے کے لیے استعمال ہو چکا ہے۔"
@@ -331,6 +346,32 @@ def cast_anonymous_ballot(
                     accessible_message=en_msg,
                     details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
                 )
+
+            latest_ballot = (
+                AnonymousBallot.objects.filter(
+                    election=election,
+                    election_constituency=election_constituency,
+                )
+                .order_by("-chain_sequence", "-cast_at")
+                .first()
+            )
+            next_seq = (latest_ballot.chain_sequence + 1) if latest_ballot is not None else 1
+            prev_hash = (
+                latest_ballot.ballot_hash
+                if (latest_ballot and latest_ballot.ballot_hash)
+                else GENESIS_BALLOT_HASH
+            )
+            ballot_hash = compute_anonymous_ballot_hash(
+                previous_ballot_hash=prev_hash,
+                chain_sequence=next_seq,
+                election_id=str(election.id),
+                election_constituency_id=str(election_constituency.id),
+                assembly_type=election_constituency.assembly_type,
+                election_candidate_id=str(election_candidate.id),
+                token_hash=token_hash,
+                receipt_code=receipt_code,
+            )
+
             ballot = AnonymousBallot.objects.create(
                 election=election,
                 election_constituency=election_constituency,
@@ -339,6 +380,9 @@ def cast_anonymous_ballot(
                 token_hash=token_hash,
                 receipt_code=receipt_code,
                 signature_verified=True,
+                chain_sequence=next_seq,
+                previous_ballot_hash=prev_hash,
+                ballot_hash=ballot_hash,
             )
     except IntegrityError as exc:
         en_msg = "This ballot token has already been used."

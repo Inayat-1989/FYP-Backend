@@ -26,7 +26,7 @@ def _make_manager(username: str = "voter_mgr") -> AdministrativeUser:
         username=username,
         email=f"{username}@evoting.local",
         password="StrongVoterMgrPassword123!",
-        role=AdminRole.ELECTION_MANAGER,
+        role=AdminRole.SUPER_ADMIN,
     )
     user.set_pin("123456")
     user.save(update_fields=["pin_hash", "pin_updated_at"])

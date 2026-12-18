@@ -225,6 +225,12 @@ def _apply_schedule_transition(
     locked.reconciliation_verified_at = now
     locked.updated_by = actor
     locked.save()
+
+    from governance.services import capture_eligible_voter_snapshots  # noqa: PLC0415
+
+    snapshots = capture_eligible_voter_snapshots(election=locked, actor=actor)
+    snapshot_total = sum(s.eligible_disabled_citizens_count for s in snapshots)
+
     ElectionEvent.objects.create(
         election=locked,
         from_status=previous_status,
@@ -235,6 +241,8 @@ def _apply_schedule_transition(
             "total_na_expected_voters": report["total_na_expected_voters"],
             "total_pa_expected_voters": report["total_pa_expected_voters"],
             "total_block_mappings": report["total_block_mappings"],
+            "eligible_voter_snapshots_count": len(snapshots),
+            "eligible_disabled_snapshot_total": snapshot_total,
         },
     )
     record_audit_event(
@@ -410,6 +418,42 @@ def transition_election_status(
                 ip_address=ip_address,
                 user_agent=user_agent,
             )
+        elif target_status == ElectionStatus.CERTIFIED:
+            from results.services import evaluate_four_way_conservation  # noqa: PLC0415
+
+            conservation = evaluate_four_way_conservation(election=locked)
+            if not conservation["all_checks_passed"]:
+                record_audit_event(
+                    action="ELECTION_CERTIFICATION_BLOCKED_CONSERVATION",
+                    resource_type="Election",
+                    resource_id=str(locked.id),
+                    actor=actor,
+                    reason=f"4-Way Conservation Audit blocked certification of '{locked.code}'.",
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                    metadata={"invariants": conservation["invariants"]},
+                )
+                blocked_error = ReconciliationMismatchError(
+                    detail=(
+                        "Cannot certify election: 4-Way Vote Conservation & SHA-256 Ballot Hash Chain "
+                        "verification failed. Compute results and resolve discrepancies first."
+                    ),
+                    details={
+                        "election_code": locked.code,
+                        "invariants": conservation["invariants"],
+                        "hash_chain": conservation["hash_chain"],
+                    },
+                )
+            else:
+                updated_election = _apply_standard_transition(
+                    locked=locked,
+                    previous_status=previous_status,
+                    target_status=target_status,
+                    actor=actor,
+                    reason=reason,
+                    ip_address=ip_address,
+                    user_agent=user_agent,
+                )
         else:
             updated_election = _apply_standard_transition(
                 locked=locked,

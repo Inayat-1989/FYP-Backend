@@ -1,3 +1,5 @@
+import hashlib
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -62,7 +64,7 @@ class VoterSession(NonDeletableModel, UUIDTimeStampedModel):
 
     @property
     def is_idle_expired(self) -> bool:
-        idle_minutes = getattr(settings, "VOTER_SESSION_IDLE_MINUTES", 5)
+        idle_minutes = getattr(settings, "VOTER_SESSION_IDLE_MINUTES", 10)
         return (timezone.now() - self.last_activity_at).total_seconds() >= idle_minutes * 60
 
     @property
@@ -71,7 +73,7 @@ class VoterSession(NonDeletableModel, UUIDTimeStampedModel):
             return 0
         now = timezone.now()
         abs_left = int((self.expires_at - now).total_seconds())
-        idle_minutes = getattr(settings, "VOTER_SESSION_IDLE_MINUTES", 5)
+        idle_minutes = getattr(settings, "VOTER_SESSION_IDLE_MINUTES", 10)
         idle_left = int((idle_minutes * 60) - (now - self.last_activity_at).total_seconds())
         return max(0, min(abs_left, idle_left))
 
@@ -202,8 +204,38 @@ class BallotIssuance(ImmutableModel, UUIDTimeStampedModel):
         return f"BallotIssuance({self.election.code}, {self.assembly_type})"
 
 
+GENESIS_BALLOT_HASH = "0" * 64
+
+
+def compute_anonymous_ballot_hash(
+    *,
+    previous_ballot_hash: str,
+    chain_sequence: int,
+    election_id: str,
+    election_constituency_id: str,
+    assembly_type: str,
+    election_candidate_id: str,
+    token_hash: str,
+    receipt_code: str,
+) -> str:
+    """Deterministic SHA-256 ballot chain link (ADR-024; zero voter PII)."""
+    payload = "|".join(
+        [
+            previous_ballot_hash or GENESIS_BALLOT_HASH,
+            str(chain_sequence),
+            str(election_id),
+            str(election_constituency_id),
+            str(assembly_type),
+            str(election_candidate_id),
+            str(token_hash),
+            str(receipt_code),
+        ],
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 class AnonymousBallot(ImmutableModel, UUIDTimeStampedModel):
-    """Strictly anonymous, append-only cast ballot with zero voter/admin links (ADR-012)."""
+    """Strictly anonymous, append-only cast ballot with SHA-256 tamper-evident chain (ADR-012 / ADR-024)."""
 
     election = models.ForeignKey(
         "elections.Election",
@@ -233,6 +265,23 @@ class AnonymousBallot(ImmutableModel, UUIDTimeStampedModel):
     )
     receipt_code = models.CharField(max_length=24, unique=True, db_index=True)
     signature_verified = models.BooleanField(default=True)
+    chain_sequence = models.PositiveIntegerField(
+        default=0,
+        db_index=True,
+        help_text="Monotonic per-(election, election_constituency) ballot sequence number (ADR-024).",
+    )
+    previous_ballot_hash = models.CharField(
+        max_length=64,
+        default=GENESIS_BALLOT_HASH,
+        help_text="SHA-256 hash of the preceding AnonymousBallot in this constituency chain.",
+    )
+    ballot_hash = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Tamper-evident SHA-256 commitment linking this ballot to the prior chain entry.",
+    )
     cast_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     objects = ImmutableManager()
@@ -242,6 +291,7 @@ class AnonymousBallot(ImmutableModel, UUIDTimeStampedModel):
         indexes = [
             models.Index(fields=["election", "election_constituency"]),
             models.Index(fields=["election", "election_candidate"]),
+            models.Index(fields=["election", "election_constituency", "chain_sequence"]),
         ]
 
     def __str__(self) -> str:

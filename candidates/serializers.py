@@ -1,11 +1,39 @@
+from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from candidates.models import Candidate, ElectionCandidate, ElectoralSymbol, PoliticalParty
 from constituencies.models import ElectionConstituency
+from core.validators import validate_electoral_media_upload
 from elections.models import Election
 
 
+def _media_url_for_file(file_field, fallback_path: str = "") -> str | None:
+    media_prefix = "/" + str(getattr(settings, "MEDIA_URL", "media/")).lstrip("/")
+    if file_field and getattr(file_field, "name", ""):
+        name = str(file_field.name).lstrip("/")
+        return f"{media_prefix}{name}"
+    if fallback_path:
+        cleaned = fallback_path.strip()
+        if cleaned.startswith(("http://", "https://", "/")):
+            return cleaned
+        return f"{media_prefix}{cleaned.lstrip('/')}"
+    return None
+
+
+def _validate_media_field(value):
+    if value is None:
+        return value
+    try:
+        validate_electoral_media_upload(value)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError("; ".join(exc.messages)) from exc
+    return value
+
+
 class PoliticalPartySerializer(serializers.ModelSerializer):
+    flag_image_url = serializers.SerializerMethodField()
+
     class Meta:
         model = PoliticalParty
         fields = [
@@ -14,6 +42,7 @@ class PoliticalPartySerializer(serializers.ModelSerializer):
             "name",
             "name_ur",
             "short_name",
+            "flag_image_url",
             "is_independent_group",
             "is_active",
             "created_at",
@@ -23,14 +52,21 @@ class PoliticalPartySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    def get_flag_image_url(self, obj: PoliticalParty) -> str | None:
+        return _media_url_for_file(obj.flag_image)
+
 
 class PoliticalPartyCreateSerializer(serializers.Serializer):
     code = serializers.CharField(max_length=32)
     name = serializers.CharField(max_length=255)
     name_ur = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
     short_name = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+    flag_image = serializers.FileField(required=False, allow_null=True)
     is_independent_group = serializers.BooleanField(required=False, default=False)
     is_active = serializers.BooleanField(required=False, default=True)
+
+    def validate_flag_image(self, value):
+        return _validate_media_field(value)
 
     def validate_code(self, value: str) -> str:
         cleaned = value.strip().upper()
@@ -49,12 +85,17 @@ class PoliticalPartyUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=255, required=False)
     name_ur = serializers.CharField(max_length=255, required=False, allow_blank=True)
     short_name = serializers.CharField(max_length=64, required=False, allow_blank=True)
+    flag_image = serializers.FileField(required=False, allow_null=True)
     is_independent_group = serializers.BooleanField(required=False)
     is_active = serializers.BooleanField(required=False)
+
+    def validate_flag_image(self, value):
+        return _validate_media_field(value)
 
 
 class ElectoralSymbolSerializer(serializers.ModelSerializer):
     party_code = serializers.CharField(source="party.code", read_only=True, default=None)
+    symbol_image_url = serializers.SerializerMethodField()
 
     class Meta:
         model = ElectoralSymbol
@@ -66,6 +107,7 @@ class ElectoralSymbolSerializer(serializers.ModelSerializer):
             "party",
             "party_code",
             "image_path",
+            "symbol_image_url",
             "tts_label",
             "tts_label_ur",
             "accessible_description",
@@ -77,6 +119,9 @@ class ElectoralSymbolSerializer(serializers.ModelSerializer):
             "updated_by",
         ]
         read_only_fields = fields
+
+    def get_symbol_image_url(self, obj: ElectoralSymbol) -> str | None:
+        return _media_url_for_file(obj.symbol_image, obj.image_path)
 
 
 class ElectoralSymbolCreateSerializer(serializers.Serializer):
@@ -90,11 +135,15 @@ class ElectoralSymbolCreateSerializer(serializers.Serializer):
         default=None,
     )
     image_path = serializers.CharField(max_length=512, required=False, allow_blank=True, default="")
+    symbol_image = serializers.FileField(required=False, allow_null=True)
     tts_label = serializers.CharField(max_length=255)
     tts_label_ur = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
     accessible_description = serializers.CharField()
     accessible_description_ur = serializers.CharField(required=False, allow_blank=True, default="")
     is_active = serializers.BooleanField(required=False, default=True)
+
+    def validate_symbol_image(self, value):
+        return _validate_media_field(value)
 
     def validate_code(self, value: str) -> str:
         cleaned = value.strip().upper()
@@ -118,11 +167,15 @@ class ElectoralSymbolUpdateSerializer(serializers.Serializer):
         allow_null=True,
     )
     image_path = serializers.CharField(max_length=512, required=False, allow_blank=True)
+    symbol_image = serializers.FileField(required=False, allow_null=True)
     tts_label = serializers.CharField(max_length=255, required=False)
     tts_label_ur = serializers.CharField(max_length=255, required=False, allow_blank=True)
     accessible_description = serializers.CharField(required=False)
     accessible_description_ur = serializers.CharField(required=False, allow_blank=True)
     is_active = serializers.BooleanField(required=False)
+
+    def validate_symbol_image(self, value):
+        return _validate_media_field(value)
 
 
 class CandidateSerializer(serializers.ModelSerializer):
@@ -182,8 +235,10 @@ class ElectionCandidateSerializer(serializers.ModelSerializer):
     candidate_name_ur = serializers.CharField(source="candidate.full_name_ur", read_only=True)
     party_code = serializers.CharField(source="party.code", read_only=True, default=None)
     party_name = serializers.CharField(source="party.name", read_only=True, default=None)
+    party_flag_url = serializers.SerializerMethodField()
     symbol_code = serializers.CharField(source="symbol.code", read_only=True)
     symbol_name = serializers.CharField(source="symbol.name", read_only=True)
+    symbol_image_url = serializers.SerializerMethodField()
     symbol_tts_label = serializers.CharField(source="symbol.tts_label", read_only=True)
     symbol_tts_label_ur = serializers.CharField(source="symbol.tts_label_ur", read_only=True)
 
@@ -202,9 +257,11 @@ class ElectionCandidateSerializer(serializers.ModelSerializer):
             "party",
             "party_code",
             "party_name",
+            "party_flag_url",
             "symbol",
             "symbol_code",
             "symbol_name",
+            "symbol_image_url",
             "symbol_tts_label",
             "symbol_tts_label_ur",
             "ballot_position",
@@ -221,6 +278,12 @@ class ElectionCandidateSerializer(serializers.ModelSerializer):
             "updated_by",
         ]
         read_only_fields = fields
+
+    def get_party_flag_url(self, obj: ElectionCandidate) -> str | None:
+        return _media_url_for_file(obj.party.flag_image) if obj.party else None
+
+    def get_symbol_image_url(self, obj: ElectionCandidate) -> str | None:
+        return _media_url_for_file(obj.symbol.symbol_image, obj.symbol.image_path)
 
 
 class ElectionCandidateCreateSerializer(serializers.Serializer):

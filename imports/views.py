@@ -7,7 +7,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import BlockDeletePermission, IsElectionManagerOrAbove, IsViewerOrAbove
+from core.enums import AdminRole
+from core.exceptions import DomainError
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
+from governance.models import ApprovalRequestType
+from governance.serializers import ChangeApprovalRequestSerializer, PendingApprovalAcceptedSerializer
+from governance.services import submit_approval_request
+from imports.models import DataImportStatus
 from imports.selectors import (
     get_data_imports_queryset,
     get_import_errors_queryset,
@@ -123,13 +129,45 @@ class DataImportViewSet(NonDeletableViewSetMixin, viewsets.ReadOnlyModelViewSet)
 
     @extend_schema(
         tags=["CSV Data Imports"],
-        summary="Atomically promote a validated (0-error) CSV import into production tables",
+        summary="Promote a validated CSV import (Maker-Checker: ELECTION_MANAGER submits for SUPER_ADMIN approval)",
         request=None,
-        responses={200: DataImportSerializer},
+        responses={200: DataImportSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     @action(detail=True, methods=["post"], url_path="promote", permission_classes=[IsElectionManagerOrAbove])
     def promote(self, request: Request, pk=None) -> Response:
         data_import = self.get_object()
+        if request.user.role == AdminRole.ELECTION_MANAGER:
+            if data_import.status != DataImportStatus.VALIDATED or data_import.error_rows > 0:
+                raise DomainError(
+                    detail=(
+                        f"CSV import '{data_import.original_filename}' cannot be promoted in status "
+                        f"'{data_import.status}' ({data_import.error_rows} error rows)."
+                    ),
+                    code="IMPORT_NOT_PROMOTABLE",
+                )
+            approval_req = submit_approval_request(
+                actor=request.user,
+                request_type=ApprovalRequestType.CSV_PROMOTE,
+                target_model="DataImport",
+                target_id=str(data_import.id),
+                target_label=f"{data_import.import_type}: {data_import.original_filename}",
+                proposed_payload={"import_type": data_import.import_type, "valid_rows": data_import.valid_rows},
+                before_snapshot={"status": data_import.status},
+                reason=f"Promote validated CSV batch '{data_import.original_filename}' to live tables.",
+                ip_address=get_client_ip(request),
+                user_agent=get_user_agent(request),
+            )
+            return Response(
+                {
+                    "pending_approval": True,
+                    "message": (
+                        f"CSV promotion '{data_import.original_filename}' submitted to Super Admin Approval Queue."
+                    ),
+                    "approval_request": ChangeApprovalRequestSerializer(approval_req).data,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
         promoted = promote_data_import(
             data_import=data_import,
             actor=request.user,

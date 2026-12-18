@@ -2,10 +2,16 @@ from django.db import models
 from django.db.models import Q
 
 from core.enums import AssemblyType
-from core.models import AuditTrackedModel, NonDeletableManager, NonDeletableModel
+from core.models import (
+    AuditTrackedModel,
+    NonDeletableManager,
+    NonDeletableModel,
+    SoftDeletableAuditModel,
+    SoftDeletableManager,
+)
 
 
-class Constituency(NonDeletableModel, AuditTrackedModel):
+class Constituency(SoftDeletableAuditModel):
     """National Assembly (NA) or Provincial Assembly (PA) electoral constituency."""
 
     code = models.CharField(max_length=32, unique=True, db_index=True)
@@ -27,7 +33,8 @@ class Constituency(NonDeletableModel, AuditTrackedModel):
     district = models.CharField(max_length=100, blank=True)
     is_active = models.BooleanField(default=True, db_index=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["code"]
@@ -43,7 +50,7 @@ class Constituency(NonDeletableModel, AuditTrackedModel):
         return f"{self.code} ({self.assembly_type})"
 
 
-class BlockCode(NonDeletableModel, AuditTrackedModel):
+class BlockCode(SoftDeletableAuditModel):
     """Census/electoral block code linking citizens to NA & PA constituencies."""
 
     code = models.CharField(max_length=32, unique=True, db_index=True)
@@ -53,7 +60,8 @@ class BlockCode(NonDeletableModel, AuditTrackedModel):
     area_name = models.CharField(max_length=255, blank=True)
     is_active = models.BooleanField(default=True, db_index=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["code"]

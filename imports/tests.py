@@ -31,7 +31,7 @@ def _make_admin(username: str, role: str) -> AdministrativeUser:
 @pytest.mark.django_db
 def test_nadra_csv_validation_formula_injection_retention_and_safe_deceased_reupload(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    manager = _make_admin("imp_mgr", AdminRole.ELECTION_MANAGER)
+    manager = _make_admin("imp_mgr", AdminRole.SUPER_ADMIN)
     viewer = _make_admin("imp_view", AdminRole.VIEWER)
 
     mgr_client = APIClient()
@@ -191,7 +191,7 @@ def test_nadra_csv_validation_formula_injection_retention_and_safe_deceased_reup
 @pytest.mark.django_db
 def test_ecp_electoral_setup_csv_importers_end_to_end(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    manager = _make_admin("ecp_mgr", AdminRole.ELECTION_MANAGER)
+    manager = _make_admin("ecp_mgr", AdminRole.SUPER_ADMIN)
     client = APIClient()
     client.force_authenticate(user=manager)
 

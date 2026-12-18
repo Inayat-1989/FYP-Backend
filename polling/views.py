@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from accounts.permissions import BlockDeletePermission, ReadOnlyForViewerPermission
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
 from elections.services import assert_election_mutable
+from governance.mixins import GovernedMasterMixin
 from polling.selectors import (
     get_election_polling_stations_queryset,
     get_polling_station_constituencies_queryset,
@@ -38,7 +39,7 @@ from polling.services import (
     list=extend_schema(tags=["Polling Stations & Serial Ranges"], summary="List master polling stations"),
     retrieve=extend_schema(tags=["Polling Stations & Serial Ranges"], summary="Retrieve a polling station"),
 )
-class PollingStationViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
+class PollingStationViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.ModelViewSet):
     serializer_class = PollingStationSerializer
     permission_classes = [ReadOnlyForViewerPermission, BlockDeletePermission]
     filterset_fields = ["province", "city", "is_accessible_venue", "is_active"]
@@ -46,6 +47,7 @@ class PollingStationViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     ordering_fields = ["code", "name", "city", "created_at"]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     protected_resource_name = "PollingStation"
+    governed_model_name = "PollingStation"
 
     def get_queryset(self):
         return get_polling_stations_queryset()
@@ -84,7 +86,11 @@ class PollingStationViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         station = self.get_object()
         serializer = PollingStationUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        for field, value in serializer.validated_data.items():
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_update(request=request, instance=station, validated_data=data)
+        if queued is not None:
+            return queued
+        for field, value in data.items():
             setattr(station, field, value)
         station.updated_by = request.user
         station.save()

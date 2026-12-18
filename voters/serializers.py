@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from constituencies.models import BlockCode
 from core.enums import AuthMethod, BiometricProvider, CivilStatus
-from voters.models import BiometricCredential, NadraCitizen, Voter
+from voters.models import BiometricCredential, BlockSerialAssignment, NadraCitizen, Voter
 from voting.models import VoterSession
 
 
@@ -66,6 +66,29 @@ class NadraCitizenUpdateSerializer(serializers.Serializer):
     block_code = serializers.PrimaryKeyRelatedField(queryset=BlockCode.objects.all(), required=False)
     serial_number = serializers.IntegerField(min_value=1, required=False)
     preferred_language = serializers.ChoiceField(choices=[("en", "English"), ("ur", "Urdu")], required=False)
+
+
+class BlockSerialAssignmentSerializer(serializers.ModelSerializer):
+    block_code_value = serializers.CharField(source="block_code.code", read_only=True)
+    citizen_name = serializers.CharField(source="citizen.full_name", read_only=True)
+    citizen_masked_cnic = serializers.CharField(source="citizen.masked_cnic", read_only=True)
+
+    class Meta:
+        model = BlockSerialAssignment
+        fields = [
+            "id",
+            "block_code",
+            "block_code_value",
+            "serial_number",
+            "citizen",
+            "citizen_name",
+            "citizen_masked_cnic",
+            "created_at",
+            "updated_at",
+            "created_by",
+            "updated_by",
+        ]
+        read_only_fields = fields
 
 
 class BiometricCredentialSerializer(serializers.ModelSerializer):

@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from core.enums import CivilStatus
 from core.validators import compute_cnic_lookup_hash, normalize_cnic
-from voters.models import BiometricCredential, NadraCitizen, Voter
+from voters.models import BiometricCredential, BlockSerialAssignment, NadraCitizen, Voter
 
 
 def get_citizens_queryset() -> QuerySet[NadraCitizen]:
@@ -42,6 +42,15 @@ def get_biometric_credentials_queryset() -> QuerySet[BiometricCredential]:
         "created_by",
         "updated_by",
     ).order_by("-created_at")
+
+
+def get_block_serial_assignments_queryset() -> QuerySet[BlockSerialAssignment]:
+    return BlockSerialAssignment.objects.select_related(
+        "block_code",
+        "citizen",
+        "created_by",
+        "updated_by",
+    ).order_by("block_code__code", "serial_number")
 
 
 def get_voters_summary() -> dict[str, Any]:

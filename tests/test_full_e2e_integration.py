@@ -175,7 +175,7 @@ def test_e2e_complete_fyp_defense_dry_run_from_csv_to_certified_tallies(settings
         username="e2e_manager",
         email="e2e_manager@evoting.local",
         password="StrongManagerPassword!2026",
-        role=AdminRole.ELECTION_MANAGER,
+        role=AdminRole.SUPER_ADMIN,
     )
     manager.set_pin("135790")
     manager.save(update_fields=["pin_hash", "pin_updated_at"])
@@ -398,8 +398,8 @@ def test_e2e_complete_fyp_defense_dry_run_from_csv_to_certified_tallies(settings
     )
     assert alpha_login.status_code == 200, alpha_login.json()
     alpha_token = alpha_login.json()["access_token"]
-    # EVOT-66: Hard 5-minute default timer (<= 305s)
-    assert 0 < alpha_login.json()["session"]["remaining_seconds"] <= 305
+    # EVOT-66 / EVOT-91: Comfortable 10-minute default voter session timer (<= 605s)
+    assert 0 < alpha_login.json()["session"]["remaining_seconds"] <= 605
 
     beta_opts = pub.post(
         "/api/v1/voters/auth/options/",

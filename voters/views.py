@@ -1,7 +1,8 @@
 import asyncio
 import hashlib
-import io
 import logging
+import threading
+import time
 from pathlib import Path
 
 import edge_tts
@@ -9,7 +10,6 @@ from django.conf import settings
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, extend_schema_view
-from gtts import gTTS
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.request import Request
@@ -23,13 +23,26 @@ from accounts.permissions import (
     ReadOnlyForViewerPermission,
 )
 from audit.services import record_audit_event
-from core.enums import AuthMethod
+from core.enums import AdminRole, AuthMethod
 from core.exceptions import DomainError
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
 from core.throttling import VoterAuthThrottle
 from elections.selectors import get_active_open_election
+from governance.models import ApprovalRequestType
+from governance.serializers import (
+    ChangeApprovalRequestSerializer,
+    PendingApprovalAcceptedSerializer,
+    SoftDeleteReasonSerializer,
+)
+from governance.services import (
+    assert_citizen_soft_deletable,
+    assert_master_record_not_frozen,
+    soft_delete_governed_record,
+    submit_approval_request,
+)
 from voters.selectors import (
     get_biometric_credentials_queryset,
+    get_block_serial_assignments_queryset,
     get_citizens_queryset,
     get_election_voters_queryset,
     get_voters_summary,
@@ -39,6 +52,7 @@ from voters.serializers import (
     BiometricRegisterOptionsRequestSerializer,
     BiometricRegisterOptionsResponseSerializer,
     BiometricRegisterVerifyRequestSerializer,
+    BlockSerialAssignmentSerializer,
     ElectionVoterSerializer,
     NadraCitizenCreateSerializer,
     NadraCitizenSerializer,
@@ -71,6 +85,21 @@ DEFAULT_TTS_VOICES = {
     "en": "en-GB-SoniaNeural",
 }
 
+# Limit concurrent upstream Edge TTS connections and deduplicate identical in-flight clips
+# so we NEVER hammer the endpoint or fall back to a second/third voice.
+_EDGE_TTS_SEMAPHORE = threading.Semaphore(2)
+_TTS_LOCK_GUARD = threading.Lock()
+_TTS_DIGEST_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _get_tts_digest_lock(digest_key: str) -> threading.Lock:
+    with _TTS_LOCK_GUARD:
+        lock = _TTS_DIGEST_LOCKS.get(digest_key)
+        if lock is None:
+            lock = threading.Lock()
+            _TTS_DIGEST_LOCKS[digest_key] = lock
+        return lock
+
 
 async def _synthesize_edge_tts_bytes(*, text: str, voice: str, rate: str) -> bytes:
     communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
@@ -86,7 +115,7 @@ async def _synthesize_edge_tts_bytes(*, text: str, voice: str, rate: str) -> byt
 
 
 def synthesize_or_load_tts_mp3(*, text: str, lang: str) -> bytes:
-    """Return disk-cached native Pakistani Urdu / English neural MP3 bytes (edge-tts primary, gTTS fallback)."""
+    """Return disk-cached MP3 bytes locked strictly to ONE unique neural voice per language."""
     cleaned = text.strip()
     voice = getattr(
         settings,
@@ -97,44 +126,54 @@ def synthesize_or_load_tts_mp3(*, text: str, lang: str) -> bytes:
 
     cache_dir = Path(settings.MEDIA_ROOT) / "tts_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256(f"v2:{voice}:{rate}:{cleaned}".encode()).hexdigest()[:32]
+    # v3 cache namespace isolates strict single-voice neural clips from any legacy fallback files.
+    digest = hashlib.sha256(f"v3:{voice}:{rate}:{cleaned}".encode()).hexdigest()[:32]
     cache_file = cache_dir / f"{lang}_{digest}.mp3"
 
     if cache_file.exists():
         return cache_file.read_bytes()
 
-    audio_bytes: bytes | None = None
-    last_exc: Exception | None = None
-    fallback_voices = [voice, "ur-PK-AsadNeural"] if lang == "ur" else [voice, "en-US-AriaNeural"]
-    for candidate_voice in fallback_voices:
-        try:
-            audio_bytes = asyncio.run(
-                asyncio.wait_for(
-                    _synthesize_edge_tts_bytes(text=cleaned, voice=candidate_voice, rate=rate),
-                    timeout=8.0,
-                ),
-            )
-            break
-        except Exception as exc:  # noqa: BLE001
-            last_exc = exc
-            logger.warning("Edge neural TTS failed for voice %s: %s", candidate_voice, exc)
+    digest_lock = _get_tts_digest_lock(f"{lang}_{digest}")
+    with digest_lock:
+        if cache_file.exists():
+            return cache_file.read_bytes()
 
-    if audio_bytes is None:
-        try:
-            buffer = io.BytesIO()
-            gTTS(text=cleaned, lang=lang, slow=False).write_to_fp(buffer)
-            audio_bytes = buffer.getvalue()
-        except Exception as fallback_exc:
+        audio_bytes: bytes | None = None
+        last_exc: Exception | None = None
+        retry_delays = (0.0, 0.25, 0.65)
+        for attempt, delay in enumerate(retry_delays, start=1):
+            if delay > 0:
+                time.sleep(delay)
+            try:
+                with _EDGE_TTS_SEMAPHORE:
+                    audio_bytes = asyncio.run(
+                        asyncio.wait_for(
+                            _synthesize_edge_tts_bytes(text=cleaned, voice=voice, rate=rate),
+                            timeout=12.0,
+                        ),
+                    )
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                logger.warning(
+                    "Single-voice neural TTS attempt %d/%d failed for %s: %s",
+                    attempt,
+                    len(retry_delays),
+                    voice,
+                    exc,
+                )
+
+        if audio_bytes is None:
             raise DomainError(
-                detail=f"Voice synthesis temporarily unavailable: {last_exc or fallback_exc}",
+                detail=f"Voice synthesis temporarily unavailable for {voice}: {last_exc}",
                 code="TTS_SYNTHESIS_UNAVAILABLE",
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            ) from fallback_exc
+            ) from last_exc
 
-    tmp_file = cache_file.with_suffix(".tmp")
-    tmp_file.write_bytes(audio_bytes)
-    tmp_file.replace(cache_file)
-    return audio_bytes
+        tmp_file = cache_file.with_suffix(".tmp")
+        tmp_file.write_bytes(audio_bytes)
+        tmp_file.replace(cache_file)
+        return audio_bytes
 
 
 class PreVotingGuidanceView(APIView):
@@ -313,7 +352,7 @@ class VoterAuthVerifyView(APIView):
         }
         response = Response(VoterAuthVerifyResponseSerializer(response_data).data, status=status.HTTP_200_OK)
         cookie_name = getattr(settings, "VOTER_SESSION_COOKIE_NAME", "evoting_voter_session")
-        max_age = getattr(settings, "VOTER_SESSION_MAX_MINUTES", 15) * 60
+        max_age = getattr(settings, "VOTER_SESSION_MAX_MINUTES", 10) * 60
         response.set_cookie(
             key=cookie_name,
             value=raw_token,
@@ -416,13 +455,33 @@ class NadraCitizenViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["NADRA Citizens & Voters"],
-        summary="Register a NADRA citizen record (CNIC encrypted & HMAC-hashed)",
+        summary="Register a NADRA citizen (Maker-Checker: ELECTION_MANAGER submits for SUPER_ADMIN approval)",
         request=NadraCitizenCreateSerializer,
-        responses={201: NadraCitizenSerializer},
+        responses={201: NadraCitizenSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = NadraCitizenCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if request.user.role == AdminRole.ELECTION_MANAGER:
+            approval_req = submit_approval_request(
+                actor=request.user,
+                request_type=ApprovalRequestType.CITIZEN_CREATE,
+                target_model="NadraCitizen",
+                target_label=f"New Citizen: {serializer.validated_data.get('full_name', '')}",
+                proposed_payload=dict(serializer.validated_data),
+                reason=f"Register new NADRA citizen '{serializer.validated_data.get('full_name', '')}'.",
+                ip_address=get_client_ip(request),
+                user_agent=get_user_agent(request),
+            )
+            return Response(
+                {
+                    "pending_approval": True,
+                    "message": "New citizen registration submitted to Super Admin Approval Queue.",
+                    "approval_request": ChangeApprovalRequestSerializer(approval_req).data,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
         citizen, _ = create_or_update_nadra_citizen(
             actor=request.user,
             validated_data=dict(serializer.validated_data),
@@ -433,22 +492,102 @@ class NadraCitizenViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["NADRA Citizens & Voters"],
-        summary="Update a NADRA citizen record (marking deceased auto-revokes active voter sessions)",
+        summary="Update a NADRA citizen (Maker-Checker for Managers; identity frozen when sealed)",
         request=NadraCitizenUpdateSerializer,
-        responses={200: NadraCitizenSerializer},
+        responses={200: NadraCitizenSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         citizen = self.get_object()
         serializer = NadraCitizenUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+
+        # Freeze electoral identity fields (block_code, serial_number, granting disability eligibility) once sealed
+        identity_fields = {"block_code", "serial_number", "is_disabled", "full_name", "full_name_ur"}
+        if any(f in data for f in identity_fields):
+            assert_master_record_not_frozen(citizen, action_label="modify electoral identity of")
+
+        if request.user.role == AdminRole.ELECTION_MANAGER:
+            approval_req = submit_approval_request(
+                actor=request.user,
+                request_type=ApprovalRequestType.CITIZEN_UPDATE,
+                target_model="NadraCitizen",
+                target_id=str(citizen.id),
+                target_label=f"{citizen.full_name} ({citizen.masked_cnic})",
+                proposed_payload=data,
+                before_snapshot={
+                    "full_name": citizen.full_name,
+                    "civil_status": citizen.civil_status,
+                    "is_disabled": citizen.is_disabled,
+                    "is_deceased": citizen.is_deceased,
+                    "serial_number": citizen.serial_number,
+                },
+                reason=f"Update NADRA citizen '{citizen.full_name}'.",
+                ip_address=get_client_ip(request),
+                user_agent=get_user_agent(request),
+            )
+            return Response(
+                {
+                    "pending_approval": True,
+                    "message": f"Citizen update for '{citizen.full_name}' submitted to Super Admin Approval Queue.",
+                    "approval_request": ChangeApprovalRequestSerializer(approval_req).data,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
         updated = update_nadra_citizen(
             actor=request.user,
             citizen=citizen,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
         return Response(NadraCitizenSerializer(updated).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["NADRA Citizens & Voters"],
+        summary="Traceable soft-delete for unlinked NADRA citizen (blocked if ever materialized as Voter or sealed)",
+        request=SoftDeleteReasonSerializer,
+        responses={200: NadraCitizenSerializer, 202: PendingApprovalAcceptedSerializer},
+    )
+    @action(detail=True, methods=["post"], url_path="soft-delete", permission_classes=[IsElectionManagerOrAbove])
+    def soft_delete_action(self, request: Request, pk=None) -> Response:
+        citizen = self.get_object()
+        serializer = SoftDeleteReasonSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = serializer.validated_data["reason"]
+        assert_citizen_soft_deletable(citizen)
+
+        if request.user.role == AdminRole.ELECTION_MANAGER:
+            approval_req = submit_approval_request(
+                actor=request.user,
+                request_type=ApprovalRequestType.CITIZEN_SOFT_DELETE,
+                target_model="NadraCitizen",
+                target_id=str(citizen.id),
+                target_label=f"{citizen.full_name} ({citizen.masked_cnic})",
+                proposed_payload={"is_deleted": True},
+                before_snapshot={"full_name": citizen.full_name, "masked_cnic": citizen.masked_cnic},
+                reason=reason,
+                ip_address=get_client_ip(request),
+                user_agent=get_user_agent(request),
+            )
+            return Response(
+                {
+                    "pending_approval": True,
+                    "message": f"Soft-delete for '{citizen.full_name}' submitted to Super Admin Approval Queue.",
+                    "approval_request": ChangeApprovalRequestSerializer(approval_req).data,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
+        soft_delete_governed_record(
+            instance=citizen,
+            actor=request.user,
+            reason=reason,
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+        )
+        return Response(NadraCitizenSerializer(citizen).data, status=status.HTTP_200_OK)
 
 
 @extend_schema_view(
@@ -508,3 +647,28 @@ class BiometricCredentialViewSet(NonDeletableViewSetMixin, viewsets.ReadOnlyMode
             user_agent=get_user_agent(request),
         )
         return Response(BiometricCredentialSerializer(credential).data, status=status.HTTP_200_OK)
+
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=["NADRA Citizens & Voters"],
+        summary="List per-block assigned serial numbers (fast composite lookup; EVOT-90)",
+    ),
+    retrieve=extend_schema(
+        tags=["NADRA Citizens & Voters"],
+        summary="Retrieve a per-block serial assignment record",
+    ),
+)
+class BlockSerialAssignmentViewSet(NonDeletableViewSetMixin, viewsets.ReadOnlyModelViewSet):
+    """Read-only Admin explorer for per-block unique serial number assignments (DELETE blocked -> 405)."""
+
+    serializer_class = BlockSerialAssignmentSerializer
+    permission_classes = [IsViewerOrAbove, BlockDeletePermission]
+    filterset_fields = ["block_code", "serial_number", "citizen"]
+    search_fields = ["block_code__code", "citizen__full_name", "citizen__full_name_ur"]
+    ordering_fields = ["block_code__code", "serial_number", "created_at"]
+    http_method_names = ["get", "delete", "head", "options"]
+    protected_resource_name = "BlockSerialAssignment"
+
+    def get_queryset(self):
+        return get_block_serial_assignments_queryset()

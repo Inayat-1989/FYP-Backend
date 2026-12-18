@@ -2,19 +2,25 @@ from decimal import Decimal
 from typing import Any
 
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Sum
 from django.utils import timezone
 
 from accounts.models import AdministrativeUser
 from audit.services import record_audit_event
 from candidates.models import ElectionCandidate
-from constituencies.models import ElectionConstituency
-from core.enums import AssemblyType, ElectionStatus
+from constituencies.models import ElectionBlockMapping, ElectionConstituency
+from core.enums import AssemblyType, CivilStatus, ElectionStatus
 from core.exceptions import ConflictError, PreconditionFailedError
-from elections.models import Election
+from elections.models import Election, EligibleVoterSnapshot
 from results.models import CandidateTally, ConstituencyResult
-from voters.models import ParticipationStage, Voter
-from voting.models import AnonymousBallot, VotingParticipation
+from voters.models import NadraCitizen, ParticipationStage, Voter
+from voting.models import (
+    GENESIS_BALLOT_HASH,
+    AnonymousBallot,
+    BallotIssuance,
+    VotingParticipation,
+    compute_anonymous_ballot_hash,
+)
 
 RESULTS_VISIBLE_STATUSES = {
     ElectionStatus.CLOSED,
@@ -292,11 +298,245 @@ def get_election_results_payload(*, election: Election) -> dict[str, Any]:
             },
         )
 
+    conservation = evaluate_four_way_conservation(election=election)
     return {
         "generated_at": timezone.now(),
         "election_id": str(election.id),
         "election_code": election.code,
         "election_status": election.status,
         "all_constituencies_reconciled": all_reconciled and len(constituency_items) > 0,
+        "conservation": conservation,
         "constituencies": constituency_items,
+    }
+
+
+def verify_ballot_hash_chain(*, election: Election) -> dict[str, Any]:
+    """Cryptographically verify the per-constituency SHA-256 AnonymousBallot hash chain (ADR-024)."""
+    ballots = list(
+        AnonymousBallot.objects.filter(election=election)
+        .order_by("election_constituency_id", "chain_sequence", "cast_at", "id")
+        .values(
+            "id",
+            "election_id",
+            "election_constituency_id",
+            "assembly_type",
+            "election_candidate_id",
+            "token_hash",
+            "receipt_code",
+            "chain_sequence",
+            "previous_ballot_hash",
+            "ballot_hash",
+        ),
+    )
+
+    broken_links: list[dict[str, Any]] = []
+    per_constituency: dict[str, bool] = {}
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in ballots:
+        ec_key = str(row["election_constituency_id"])
+        grouped.setdefault(ec_key, []).append(row)
+
+    for ec_key, ec_ballots in grouped.items():
+        ec_valid = True
+        expected_prev = GENESIS_BALLOT_HASH
+        for expected_seq, row in enumerate(ec_ballots, start=1):
+            expected_hash = compute_anonymous_ballot_hash(
+                previous_ballot_hash=expected_prev,
+                chain_sequence=expected_seq,
+                election_id=str(row["election_id"]),
+                election_constituency_id=ec_key,
+                assembly_type=row["assembly_type"],
+                election_candidate_id=str(row["election_candidate_id"]),
+                token_hash=row["token_hash"],
+                receipt_code=row["receipt_code"],
+            )
+            if (
+                row["chain_sequence"] != expected_seq
+                or row["previous_ballot_hash"] != expected_prev
+                or row["ballot_hash"] != expected_hash
+            ):
+                ec_valid = False
+                broken_links.append(
+                    {
+                        "election_constituency_id": ec_key,
+                        "ballot_id": str(row["id"]),
+                        "receipt_code": row["receipt_code"],
+                        "expected_sequence": expected_seq,
+                        "actual_sequence": row["chain_sequence"],
+                    },
+                )
+            expected_prev = row["ballot_hash"] or expected_hash
+        per_constituency[ec_key] = ec_valid
+
+    return {
+        "valid": len(broken_links) == 0,
+        "total_ballots_checked": len(ballots),
+        "broken_links": broken_links,
+        "per_constituency": per_constituency,
+    }
+
+
+def _live_eligible_disabled_count(*, election: Election, ec: ElectionConstituency) -> int:
+    if ec.assembly_type == AssemblyType.NATIONAL:
+        block_ids = list(
+            ElectionBlockMapping.objects.filter(
+                election=election,
+                na_election_constituency=ec,
+            ).values_list("block_code_id", flat=True),
+        )
+    else:
+        block_ids = list(
+            ElectionBlockMapping.objects.filter(
+                election=election,
+                pa_election_constituency=ec,
+            ).values_list("block_code_id", flat=True),
+        )
+    if not block_ids:
+        return 0
+    return NadraCitizen.objects.filter(
+        block_code_id__in=block_ids,
+        is_disabled=True,
+        is_deceased=False,
+        civil_status=CivilStatus.ACTIVE,
+    ).count()
+
+
+def evaluate_four_way_conservation(*, election: Election) -> dict[str, Any]:
+    """4-Way Mathematical Conservation Audit per NA/PA constituency & election-wide (F2-86 / ADR-024).
+
+    Verifies:
+      1. Roll Conservation: Eligible Disabled Snapshot == Voted (Participations) + Not Voted (>= 0)
+      2. Ballot-Box Conservation: Voted (Participations) == BallotIssuances == AnonymousBallots
+      3. Tally Conservation: AnonymousBallots == Sum(CandidateTallies) (post-close)
+      4. Cryptographic Seal: AnonymousBallot SHA-256 hash chain has zero gaps or tampered entries
+    """
+    constituencies = list(
+        ElectionConstituency.objects.filter(election=election, is_active=True)
+        .select_related("constituency")
+        .order_by("assembly_type", "constituency__code"),
+    )
+    snapshots_by_ec = {
+        s.election_constituency_id: s
+        for s in EligibleVoterSnapshot.objects.filter(election=election)
+    }
+    participations_by_ec = dict(
+        VotingParticipation.objects.filter(election=election)
+        .values("election_constituency_id")
+        .annotate(c=Count("id"))
+        .values_list("election_constituency_id", "c"),
+    )
+    issuances_by_ec = dict(
+        BallotIssuance.objects.filter(election=election)
+        .values("election_constituency_id")
+        .annotate(c=Count("id"))
+        .values_list("election_constituency_id", "c"),
+    )
+    ballots_by_ec = dict(
+        AnonymousBallot.objects.filter(election=election)
+        .values("election_constituency_id")
+        .annotate(c=Count("id"))
+        .values_list("election_constituency_id", "c"),
+    )
+
+    embargoed = election.status not in RESULTS_VISIBLE_STATUSES
+    tallies_by_ec: dict[Any, int] = {}
+    if not embargoed:
+        tallies_by_ec = dict(
+            CandidateTally.objects.filter(election=election)
+            .values("election_constituency_id")
+            .annotate(total=Sum("vote_count"))
+            .values_list("election_constituency_id", "total"),
+        )
+
+    chain_report = verify_ballot_hash_chain(election=election)
+    rows: list[dict[str, Any]] = []
+    totals = {
+        "eligible_disabled_snapshot": 0,
+        "voted_participation_count": 0,
+        "not_voted_eligible_count": 0,
+        "ballot_issuance_count": 0,
+        "anonymous_ballot_count": 0,
+        "candidate_tally_sum": 0 if not embargoed else None,
+    }
+    all_roll_ok = True
+    all_box_ok = True
+    all_tally_ok = True
+
+    for ec in constituencies:
+        snap = snapshots_by_ec.get(ec.id)
+        eligible_count = (
+            snap.eligible_disabled_citizens_count
+            if snap is not None
+            else _live_eligible_disabled_count(election=election, ec=ec)
+        )
+        voted_count = participations_by_ec.get(ec.id, 0)
+        not_voted_count = eligible_count - voted_count
+        issuance_count = issuances_by_ec.get(ec.id, 0)
+        ballot_count = ballots_by_ec.get(ec.id, 0)
+        tally_sum = None if embargoed else (tallies_by_ec.get(ec.id) or 0)
+
+        roll_ok = not_voted_count >= 0 and (voted_count + not_voted_count == eligible_count)
+        box_ok = voted_count == issuance_count == ballot_count
+        tally_ok = True if embargoed else (tally_sum == ballot_count)
+        chain_ok = chain_report["per_constituency"].get(str(ec.id), True)
+
+        if not roll_ok:
+            all_roll_ok = False
+        if not box_ok:
+            all_box_ok = False
+        if not tally_ok:
+            all_tally_ok = False
+
+        totals["eligible_disabled_snapshot"] += eligible_count
+        totals["voted_participation_count"] += voted_count
+        totals["not_voted_eligible_count"] += not_voted_count
+        totals["ballot_issuance_count"] += issuance_count
+        totals["anonymous_ballot_count"] += ballot_count
+        if not embargoed and totals["candidate_tally_sum"] is not None and tally_sum is not None:
+            totals["candidate_tally_sum"] += tally_sum
+
+        rows.append(
+            {
+                "election_constituency_id": str(ec.id),
+                "constituency_code": ec.constituency.code,
+                "constituency_name": ec.constituency.name,
+                "assembly_type": ec.assembly_type,
+                "snapshot_frozen": snap is not None,
+                "snapshot_hash_sha256": snap.snapshot_hash_sha256 if snap is not None else None,
+                "eligible_disabled_snapshot": eligible_count,
+                "voted_participation_count": voted_count,
+                "not_voted_eligible_count": not_voted_count,
+                "ballot_issuance_count": issuance_count,
+                "anonymous_ballot_count": ballot_count,
+                "candidate_tally_sum": tally_sum,
+                "roll_conservation_ok": roll_ok,
+                "box_conservation_ok": box_ok,
+                "tally_conservation_ok": tally_ok,
+                "hash_chain_ok": chain_ok,
+                "all_checks_passed": roll_ok and box_ok and tally_ok and chain_ok,
+            },
+        )
+
+    all_passed = all_roll_ok and all_box_ok and all_tally_ok and chain_report["valid"]
+    return {
+        "generated_at": timezone.now(),
+        "election_id": str(election.id),
+        "election_code": election.code,
+        "election_status": election.status,
+        "results_embargoed": embargoed,
+        "snapshot_captured": len(snapshots_by_ec) > 0,
+        "totals": totals,
+        "invariants": {
+            "roll_conservation_ok": all_roll_ok,
+            "box_conservation_ok": all_box_ok,
+            "tally_conservation_ok": all_tally_ok,
+            "hash_chain_ok": chain_report["valid"],
+        },
+        "hash_chain": {
+            "valid": chain_report["valid"],
+            "total_ballots_checked": chain_report["total_ballots_checked"],
+            "broken_links": chain_report["broken_links"],
+        },
+        "all_checks_passed": all_passed,
+        "constituencies": rows,
     }

@@ -1,9 +1,11 @@
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status, viewsets
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from accounts.permissions import BlockDeletePermission, ReadOnlyForViewerPermission
+from audit.services import record_audit_event
 from candidates.selectors import (
     get_candidates_queryset,
     get_election_candidates_queryset,
@@ -32,20 +34,23 @@ from candidates.services import (
     update_election_candidate,
 )
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
+from governance.mixins import GovernedMasterMixin
 
 
 @extend_schema_view(
     list=extend_schema(tags=["Candidates & Symbols"], summary="List political parties"),
     retrieve=extend_schema(tags=["Candidates & Symbols"], summary="Retrieve a political party"),
 )
-class PoliticalPartyViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
+class PoliticalPartyViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.ModelViewSet):
     serializer_class = PoliticalPartySerializer
     permission_classes = [ReadOnlyForViewerPermission, BlockDeletePermission]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ["is_independent_group", "is_active"]
     search_fields = ["code", "name", "name_ur", "short_name"]
     ordering_fields = ["code", "name", "created_at"]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     protected_resource_name = "PoliticalParty"
+    governed_model_name = "PoliticalParty"
 
     def get_queryset(self):
         return get_political_parties_queryset()
@@ -84,10 +89,26 @@ class PoliticalPartyViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         party = self.get_object()
         serializer = PoliticalPartyUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        for field, value in serializer.validated_data.items():
-            setattr(party, field, value)
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_update(request=request, instance=party, validated_data=data)
+        if queued is not None:
+            return queued
+        for field, value in data.items():
+            if field == "flag_image" and value is None:
+                party.flag_image = ""
+            else:
+                setattr(party, field, value)
         party.updated_by = request.user
         party.save()
+        record_audit_event(
+            action="POLITICAL_PARTY_UPDATED",
+            resource_type="PoliticalParty",
+            resource_id=str(party.id),
+            actor=request.user,
+            reason=f"Updated political party '{party.code}'.",
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+        )
         return Response(PoliticalPartySerializer(party).data, status=status.HTTP_200_OK)
 
 
@@ -95,14 +116,16 @@ class PoliticalPartyViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     list=extend_schema(tags=["Candidates & Symbols"], summary="List electoral symbols with bilingual TTS metadata"),
     retrieve=extend_schema(tags=["Candidates & Symbols"], summary="Retrieve an electoral symbol"),
 )
-class ElectoralSymbolViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
+class ElectoralSymbolViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.ModelViewSet):
     serializer_class = ElectoralSymbolSerializer
     permission_classes = [ReadOnlyForViewerPermission, BlockDeletePermission]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
     filterset_fields = ["party", "is_active"]
     search_fields = ["code", "name", "name_ur", "tts_label", "tts_label_ur"]
     ordering_fields = ["code", "name", "created_at"]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     protected_resource_name = "ElectoralSymbol"
+    governed_model_name = "ElectoralSymbol"
 
     def get_queryset(self):
         return get_electoral_symbols_queryset()
@@ -141,10 +164,29 @@ class ElectoralSymbolViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         symbol = self.get_object()
         serializer = ElectoralSymbolUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        for field, value in serializer.validated_data.items():
-            setattr(symbol, field, value)
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_update(request=request, instance=symbol, validated_data=data)
+        if queued is not None:
+            return queued
+        for field, value in data.items():
+            if field == "symbol_image" and value is None:
+                symbol.symbol_image = ""
+            else:
+                setattr(symbol, field, value)
         symbol.updated_by = request.user
         symbol.save()
+        if symbol.symbol_image and symbol.image_path != symbol.symbol_image.name:
+            symbol.image_path = symbol.symbol_image.name
+            symbol.save(update_fields=["image_path", "updated_at"])
+        record_audit_event(
+            action="ELECTORAL_SYMBOL_UPDATED",
+            resource_type="ElectoralSymbol",
+            resource_id=str(symbol.id),
+            actor=request.user,
+            reason=f"Updated electoral symbol '{symbol.code}'.",
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+        )
         return Response(ElectoralSymbolSerializer(symbol).data, status=status.HTTP_200_OK)
 
 
@@ -152,7 +194,7 @@ class ElectoralSymbolViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     list=extend_schema(tags=["Candidates & Symbols"], summary="List master candidate profiles"),
     retrieve=extend_schema(tags=["Candidates & Symbols"], summary="Retrieve a candidate profile"),
 )
-class CandidateViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
+class CandidateViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.ModelViewSet):
     serializer_class = CandidateSerializer
     permission_classes = [ReadOnlyForViewerPermission, BlockDeletePermission]
     filterset_fields = ["party", "is_active"]
@@ -160,6 +202,7 @@ class CandidateViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     ordering_fields = ["full_name", "created_at"]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     protected_resource_name = "Candidate"
+    governed_model_name = "Candidate"
 
     def get_queryset(self):
         return get_candidates_queryset()
@@ -198,7 +241,11 @@ class CandidateViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         candidate = self.get_object()
         serializer = CandidateUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
-        for field, value in serializer.validated_data.items():
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_update(request=request, instance=candidate, validated_data=data)
+        if queued is not None:
+            return queued
+        for field, value in data.items():
             setattr(candidate, field, value)
         candidate.updated_by = request.user
         candidate.save()

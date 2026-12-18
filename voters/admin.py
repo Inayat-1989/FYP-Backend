@@ -3,6 +3,7 @@ from django.contrib import admin
 from core.admin import AuditTrackedAdminMixin, ImmutableRecordAdminMixin, NonDeletableAdminMixin
 from voters.models import (
     BiometricCredential,
+    BlockSerialAssignment,
     NadraCitizen,
     Voter,
     VoterPollingAssignment,
@@ -25,6 +26,13 @@ class NadraCitizenAdmin(NonDeletableAdminMixin, AuditTrackedAdminMixin):
     list_filter = ("is_disabled", "is_deceased", "civil_status", "province", "city")
     search_fields = ("full_name", "full_name_ur", "block_code__code")
     exclude = ("cnic_encrypted", "cnic_lookup_hash")
+
+
+@admin.register(BlockSerialAssignment)
+class BlockSerialAssignmentAdmin(NonDeletableAdminMixin, AuditTrackedAdminMixin):
+    list_display = ("block_code", "serial_number", "citizen", "created_at")
+    list_filter = ("block_code",)
+    search_fields = ("block_code__code", "citizen__full_name")
 
 
 @admin.register(BiometricCredential)

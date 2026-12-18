@@ -12,6 +12,9 @@ from accounts.permissions import (
     ReadOnlyForViewerPermission,
     StrictlyImmutableResourcePermission,
 )
+from audit.services import record_audit_event
+from core.enums import AdminRole, ElectionStatus
+from core.exceptions import DomainError, ReconciliationMismatchError
 from core.mixins import ImmutableRecordViewSetMixin, NonDeletableViewSetMixin, get_client_ip, get_user_agent
 from elections.selectors import (
     evaluate_election_reconciliation,
@@ -29,6 +32,13 @@ from elections.serializers import (
     ElectionUpdateSerializer,
 )
 from elections.services import create_election, transition_election_status, update_election
+from governance.models import ApprovalRequestType
+from governance.serializers import (
+    ChangeApprovalRequestSerializer,
+    PendingApprovalAcceptedSerializer,
+    SoftDeleteReasonSerializer,
+)
+from governance.services import soft_delete_governed_record, submit_approval_request
 
 
 class ElectionsSummaryView(APIView):
@@ -121,9 +131,9 @@ class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["Elections"],
-        summary="Transition election lifecycle status (enforces strict reconciliation & single-OPEN lock)",
+        summary="Transition election status (Maker-Checker: Managers queue for SUPER_ADMIN approval)",
         request=ElectionTransitionSerializer,
-        responses={200: ElectionSerializer},
+        responses={200: ElectionSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     @action(
         detail=True,
@@ -135,15 +145,106 @@ class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         election = self.get_object()
         serializer = ElectionTransitionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        target_status = serializer.validated_data["target_status"]
+        reason = serializer.validated_data["reason"]
+
+        if request.user.role == AdminRole.CREATOR_SUPERUSER:
+            raise DomainError(
+                detail=(
+                    "CREATOR_SUPERUSER accounts manage system/admin accounts and cannot "
+                    "execute election transitions."
+                ),
+                code="SUPER_ADMIN_APPROVAL_REQUIRED",
+                status_code=403,
+            )
+
+        if request.user.role == AdminRole.ELECTION_MANAGER:
+            if target_status == ElectionStatus.SCHEDULED:
+                report = evaluate_election_reconciliation(election)
+                if not report["is_reconciled"]:
+                    summary = "; ".join(item["message"] for item in report["discrepancies"][:5])
+                    record_audit_event(
+                        action="ELECTION_SCHEDULE_BLOCKED_RECONCILIATION",
+                        resource_type="Election",
+                        resource_id=str(election.id),
+                        actor=request.user,
+                        reason=f"Strict NA/PA reconciliation blocked scheduling '{election.code}'.",
+                        ip_address=get_client_ip(request),
+                        user_agent=get_user_agent(request),
+                        metadata={
+                            "discrepancy_count": len(report["discrepancies"]),
+                            "discrepancies": report["discrepancies"],
+                        },
+                    )
+                    raise ReconciliationMismatchError(
+                        detail=(
+                            "Strict NA vs PA voter reconciliation failed. Fix underlying constituency "
+                            f"and block-mapping data before scheduling: {summary}"
+                        ),
+                        details={
+                            "election_code": election.code,
+                            "discrepancy_count": len(report["discrepancies"]),
+                            "discrepancies": report["discrepancies"],
+                        },
+                    )
+            approval_req = submit_approval_request(
+                actor=request.user,
+                request_type=ApprovalRequestType.ELECTION_TRANSITION,
+                target_model="Election",
+                target_id=str(election.id),
+                target_label=f"{election.code}: {election.status} -> {target_status}",
+                proposed_payload={"target_status": target_status},
+                before_snapshot={"status": election.status, "code": election.code},
+                reason=reason or f"Request election transition {election.status} -> {target_status}.",
+                ip_address=get_client_ip(request),
+                user_agent=get_user_agent(request),
+            )
+            return Response(
+                {
+                    "pending_approval": True,
+                    "message": (
+                        f"Election transition '{election.code} -> {target_status}' submitted to "
+                        "Super Admin Approval Queue."
+                    ),
+                    "approval_request": ChangeApprovalRequestSerializer(approval_req).data,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
         updated = transition_election_status(
             actor=request.user,
             election=election,
-            target_status=serializer.validated_data["target_status"],
-            reason=serializer.validated_data["reason"],
+            target_status=target_status,
+            reason=reason,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
         return Response(ElectionSerializer(updated).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["Elections"],
+        summary="Traceable soft-delete for a DRAFT election (blocked once election leaves DRAFT)",
+        request=SoftDeleteReasonSerializer,
+        responses={200: ElectionSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="soft-delete",
+        permission_classes=[IsElectionManagerOrAbove],
+    )
+    def soft_delete_action(self, request: Request, pk=None) -> Response:
+        election = self.get_object()
+        serializer = SoftDeleteReasonSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        soft_delete_governed_record(
+            instance=election,
+            actor=request.user,
+            reason=serializer.validated_data["reason"],
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+        )
+        return Response(ElectionSerializer(election).data, status=status.HTTP_200_OK)
 
     @extend_schema(
         tags=["Elections"],

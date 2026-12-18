@@ -5,6 +5,7 @@ from voters.views import (
     BiometricCredentialViewSet,
     BiometricRegistrationOptionsView,
     BiometricRegistrationVerifyView,
+    BlockSerialAssignmentViewSet,
     ElectionVoterViewSet,
     NadraCitizenViewSet,
     PreVotingGuidanceView,
@@ -20,6 +21,7 @@ app_name = "voters"
 
 router = SimpleRouter()
 router.register("citizens", NadraCitizenViewSet, basename="nadra-citizen")
+router.register("block-serials", BlockSerialAssignmentViewSet, basename="block-serial-assignment")
 router.register("election-voters", ElectionVoterViewSet, basename="election-voter")
 router.register("credentials", BiometricCredentialViewSet, basename="biometric-credential")
 

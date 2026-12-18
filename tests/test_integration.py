@@ -317,12 +317,20 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
         ElectionStatus.TALLYING,
         ElectionStatus.CERTIFIED,
     ):
+        # Maker-Checker (F2-86): ELECTION_MANAGER submits transition -> 202 Pending Approval -> SUPER_ADMIN approves
         tr = mgr_client.post(
             f"/api/v1/elections/{eid}/transition/",
             {"target_status": target, "reason": f"Integration step -> {target}"},
             format="json",
         )
-        assert tr.status_code == 200, tr.json()
+        assert tr.status_code == 202, tr.json()
+        approval_id = tr.json()["approval_request"]["id"]
+        approved = super_client.post(
+            f"/api/v1/governance/approvals/{approval_id}/approve/",
+            {"review_note": f"Approved -> {target}"},
+            format="json",
+        )
+        assert approved.status_code == 200, approved.json()
 
     # 6. VIEWER reads certified election, reconciliation, summary & events; CREATOR checks governance analytics & audit
     assert viewer_client.get(f"/api/v1/elections/{eid}/").json()["status"] == ElectionStatus.CERTIFIED

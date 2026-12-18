@@ -2,25 +2,48 @@
   "PRE_VOTING_LOGIN": {
     "allowed_actions": [
       "ENTER_CNIC",
-      "CONFIRM",
+      "DELETE_LAST_DIGIT",
       "CANCEL_CLEAR",
+      "CONFIRM",
       "REPEAT",
       "SWITCH_LANGUAGE",
+      "TOGGLE_MUTE",
+      "SPEED_UP",
+      "SPEED_DOWN",
+      "VOLUME_UP",
+      "VOLUME_DOWN",
+      "TOGGLE_CONTRAST",
+      "TOGGLE_BRIGHTNESS",
+      "ZOOM_IN",
+      "ZOOM_OUT",
+      "TOGGLE_BARGE_IN",
       "OPEN_CHATBOT",
+      "CLOSE_CHATBOT",
       "CLARIFY"
     ],
-    "description": "Voter CNIC entry and fingerprint verification booth screen."
+    "description": "Voter CNIC entry and built-in fingerprint verification booth screen."
   },
   "DASHBOARD": {
     "allowed_actions": [
       "CONFIRM",
       "REPEAT",
       "SWITCH_LANGUAGE",
+      "TOGGLE_MUTE",
+      "SPEED_UP",
+      "SPEED_DOWN",
+      "VOLUME_UP",
+      "VOLUME_DOWN",
+      "TOGGLE_CONTRAST",
+      "TOGGLE_BRIGHTNESS",
+      "ZOOM_IN",
+      "ZOOM_OUT",
+      "TOGGLE_BARGE_IN",
       "SIGN_OUT",
       "OPEN_CHATBOT",
+      "CLOSE_CHATBOT",
       "CLARIFY"
     ],
-    "description": "Verified voter minimal dashboard with timer, NA/PA status, and Vote Now."
+    "description": "Verified voter minimal dashboard with session timer, NA/PA status, and Vote Now."
   },
   "NA_BALLOT": {
     "allowed_actions": [
@@ -31,7 +54,19 @@
       "BACK",
       "REPEAT",
       "SWITCH_LANGUAGE",
+      "TOGGLE_MUTE",
+      "SPEED_UP",
+      "SPEED_DOWN",
+      "VOLUME_UP",
+      "VOLUME_DOWN",
+      "TOGGLE_CONTRAST",
+      "TOGGLE_BRIGHTNESS",
+      "ZOOM_IN",
+      "ZOOM_OUT",
+      "TOGGLE_BARGE_IN",
+      "SIGN_OUT",
       "OPEN_CHATBOT",
+      "CLOSE_CHATBOT",
       "CLARIFY"
     ],
     "description": "National Assembly (NA) numbered accessible candidate ballot screen."
@@ -45,7 +80,19 @@
       "BACK",
       "REPEAT",
       "SWITCH_LANGUAGE",
+      "TOGGLE_MUTE",
+      "SPEED_UP",
+      "SPEED_DOWN",
+      "VOLUME_UP",
+      "VOLUME_DOWN",
+      "TOGGLE_CONTRAST",
+      "TOGGLE_BRIGHTNESS",
+      "ZOOM_IN",
+      "ZOOM_OUT",
+      "TOGGLE_BARGE_IN",
+      "SIGN_OUT",
       "OPEN_CHATBOT",
+      "CLOSE_CHATBOT",
       "CLARIFY"
     ],
     "description": "Provincial Assembly (PA) numbered accessible candidate ballot screen."
@@ -56,7 +103,19 @@
       "BACK",
       "REPEAT",
       "SWITCH_LANGUAGE",
+      "TOGGLE_MUTE",
+      "SPEED_UP",
+      "SPEED_DOWN",
+      "VOLUME_UP",
+      "VOLUME_DOWN",
+      "TOGGLE_CONTRAST",
+      "TOGGLE_BRIGHTNESS",
+      "ZOOM_IN",
+      "ZOOM_OUT",
+      "TOGGLE_BARGE_IN",
+      "SIGN_OUT",
       "OPEN_CHATBOT",
+      "CLOSE_CHATBOT",
       "CLARIFY"
     ],
     "description": "Mandatory spoken read-back confirmation before advancing."
@@ -67,19 +126,42 @@
       "BACK",
       "REPEAT",
       "SWITCH_LANGUAGE",
+      "TOGGLE_MUTE",
+      "SPEED_UP",
+      "SPEED_DOWN",
+      "VOLUME_UP",
+      "VOLUME_DOWN",
+      "TOGGLE_CONTRAST",
+      "TOGGLE_BRIGHTNESS",
+      "ZOOM_IN",
+      "ZOOM_OUT",
+      "TOGGLE_BARGE_IN",
+      "SIGN_OUT",
       "OPEN_CHATBOT",
+      "CLOSE_CHATBOT",
       "CLARIFY"
     ],
-    "description": "Final combined NA and PA review before blind-signed cast."
+    "description": "Final combined NA and PA review before blind-signed anonymous cast."
   },
   "RECEIPT": {
     "allowed_actions": [
       "REPEAT",
       "SWITCH_LANGUAGE",
+      "TOGGLE_MUTE",
+      "SPEED_UP",
+      "SPEED_DOWN",
+      "VOLUME_UP",
+      "VOLUME_DOWN",
+      "TOGGLE_CONTRAST",
+      "TOGGLE_BRIGHTNESS",
+      "ZOOM_IN",
+      "ZOOM_OUT",
+      "TOGGLE_BARGE_IN",
       "SIGN_OUT",
       "OPEN_CHATBOT",
+      "CLOSE_CHATBOT",
       "CLARIFY"
     ],
-    "description": "Anonymous ballot receipt and safe booth sign-out screen."
+    "description": "Anonymous ballot receipt and safe automatic booth sign-out screen."
   }
 }

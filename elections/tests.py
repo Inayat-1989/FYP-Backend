@@ -127,7 +127,7 @@ def _build_reconciled_election(
 
 @pytest.mark.django_db
 def test_strict_na_vs_pa_reconciliation_blocks_and_unblocks_scheduling():
-    manager = _make_admin("elec_mgr", AdminRole.ELECTION_MANAGER)
+    manager = _make_admin("elec_mgr", AdminRole.SUPER_ADMIN)
     client = APIClient()
     client.force_authenticate(user=manager)
 
@@ -211,7 +211,7 @@ def test_strict_na_vs_pa_reconciliation_blocks_and_unblocks_scheduling():
 
 @pytest.mark.django_db
 def test_single_open_election_db_constraint_and_lifecycle_transitions():
-    manager = _make_admin("life_mgr", AdminRole.ELECTION_MANAGER)
+    manager = _make_admin("life_mgr", AdminRole.SUPER_ADMIN)
     client = APIClient()
     client.force_authenticate(user=manager)
 

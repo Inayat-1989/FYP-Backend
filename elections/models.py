@@ -2,19 +2,19 @@ from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
 
-from core.enums import ElectionStatus
+from core.enums import AssemblyType, ElectionStatus
 from core.models import (
-    AuditTrackedModel,
     ImmutableManager,
     ImmutableModel,
     NonDeletableManager,
-    NonDeletableModel,
+    SoftDeletableAuditModel,
+    SoftDeletableManager,
     UUIDTimeStampedModel,
 )
 
 
-class Election(NonDeletableModel, AuditTrackedModel):
-    """Electoral event governed by strict lifecycle state machine, freeze logic, and single-OPEN constraint."""
+class Election(SoftDeletableAuditModel):
+    """Electoral event governed by strict lifecycle state machine, approval-triggered freeze, and single-OPEN lock."""
 
     code = models.CharField(max_length=64, unique=True, db_index=True)
     title = models.CharField(max_length=255)
@@ -36,7 +36,8 @@ class Election(NonDeletableModel, AuditTrackedModel):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     reconciliation_verified_at = models.DateTimeField(null=True, blank=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["-scheduled_start_at", "-created_at"]
@@ -104,3 +105,53 @@ class ElectionEvent(ImmutableModel, UUIDTimeStampedModel):
 
     def __str__(self) -> str:
         return f"{self.election.code}: {self.from_status or 'INIT'} -> {self.to_status}"
+
+
+class EligibleVoterSnapshot(ImmutableModel, UUIDTimeStampedModel):
+    """Frozen per-constituency eligible disabled citizen count captured at Approval-Triggered Seal (F2-86 / ADR-024)."""
+
+    election = models.ForeignKey(
+        Election,
+        on_delete=models.PROTECT,
+        related_name="eligible_voter_snapshots",
+    )
+    election_constituency = models.ForeignKey(
+        "constituencies.ElectionConstituency",
+        on_delete=models.PROTECT,
+        related_name="eligible_voter_snapshots",
+    )
+    assembly_type = models.CharField(
+        max_length=16,
+        choices=AssemblyType.choices,
+        db_index=True,
+    )
+    eligible_disabled_citizens_count = models.PositiveIntegerField(default=0)
+    snapshot_hash_sha256 = models.CharField(
+        max_length=64,
+        help_text="SHA-256 commitment over sorted eligible citizen IDs at freeze time (zero PII exposed).",
+    )
+    captured_by = models.ForeignKey(
+        "accounts.AdministrativeUser",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="captured_voter_snapshots",
+    )
+    captured_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    objects = ImmutableManager()
+
+    class Meta:
+        ordering = ["election", "assembly_type", "election_constituency__constituency__code"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["election", "election_constituency"],
+                name="uq_eligible_voter_snapshot_ec",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"Snapshot({self.election.code}, {self.election_constituency.constituency.code}: "
+            f"{self.eligible_disabled_citizens_count})"
+        )

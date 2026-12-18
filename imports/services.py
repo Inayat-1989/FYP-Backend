@@ -28,7 +28,8 @@ from polling.models import (
     PollingStationSerialRange,
 )
 from polling.services import create_serial_range
-from voters.models import NadraCitizen
+from voters.models import BlockSerialAssignment, NadraCitizen
+from voters.services import sync_block_serial_assignment
 from voters.utils import encrypt_cnic
 from voting.models import VoterSession
 
@@ -198,10 +199,50 @@ def upload_and_stage_csv(
     return data_import
 
 
+def _check_nadra_block_serial(
+    *,
+    block_code_val: str,
+    block_codes: dict[str, str],
+    serial_number: int,
+    cnic_hash: str,
+    row_number: int,
+    seen_block_serials: dict[tuple[str, int], str],
+    existing_block_serials: dict[tuple[str, int], str],
+) -> list[tuple[str, str, str]]:
+    if block_code_val not in block_codes or serial_number < 1 or not cnic_hash:
+        return []
+    errors: list[tuple[str, str, str]] = []
+    bs_key = (block_codes[block_code_val], serial_number)
+    prior_csv_cnic = seen_block_serials.get(bs_key)
+    if prior_csv_cnic is not None and prior_csv_cnic != cnic_hash:
+        errors.append(
+            (
+                "serial_number",
+                "DUPLICATE_BLOCK_SERIAL_IN_CSV",
+                f"Duplicate serial number {serial_number} in block '{block_code_val}' at row {row_number}.",
+            ),
+        )
+    else:
+        seen_block_serials[bs_key] = cnic_hash
+
+    existing_owner_hash = existing_block_serials.get(bs_key)
+    if existing_owner_hash is not None and existing_owner_hash != cnic_hash:
+        errors.append(
+            (
+                "serial_number",
+                "DUPLICATE_BLOCK_SERIAL_NUMBER",
+                f"Serial number {serial_number} in block '{block_code_val}' is already assigned.",
+            ),
+        )
+    return errors
+
+
 def _validate_nadra_row(
     cleaned: dict[str, str],
     row_number: int,
     seen_keys: set[str],
+    seen_block_serials: dict[tuple[str, int], str],
+    existing_block_serials: dict[tuple[str, int], str],
     block_codes: dict[str, str],
 ) -> tuple[dict[str, Any], list[tuple[str, str, str]]]:
     errors: list[tuple[str, str, str]] = []
@@ -231,6 +272,18 @@ def _validate_nadra_row(
         serial_number = _parse_positive_int(cleaned.get("serial_number"), field_name="serial_number")
     except ValueError as exc:
         errors.append(("serial_number", "INVALID_INTEGER", str(exc)))
+
+    errors.extend(
+        _check_nadra_block_serial(
+            block_code_val=block_code_val,
+            block_codes=block_codes,
+            serial_number=serial_number,
+            cnic_hash=cnic_hash,
+            row_number=row_number,
+            seen_block_serials=seen_block_serials,
+            existing_block_serials=existing_block_serials,
+        ),
+    )
 
     is_disabled = False
     is_deceased = False
@@ -421,10 +474,15 @@ def _validate_polling_station_row(
         errors.append(("code", "DUPLICATE_CODE_IN_CSV", f"Duplicate polling station code '{code}'."))
     seen_keys.add(code)
     booth_count = 1
+    is_accessible_venue = True
     try:
         booth_count = _parse_positive_int(cleaned.get("booth_count") or "1", field_name="booth_count")
     except ValueError as exc:
         errors.append(("booth_count", "INVALID_INTEGER", str(exc)))
+    try:
+        is_accessible_venue = _parse_bool(cleaned.get("is_accessible_venue"), default=True)
+    except ValueError as exc:
+        errors.append(("is_accessible_venue", "INVALID_BOOLEAN", str(exc)))
     if errors:
         return {}, errors
     return {
@@ -434,6 +492,7 @@ def _validate_polling_station_row(
         "province": cleaned["province"],
         "city": cleaned["city"],
         "address": cleaned.get("address", ""),
+        "is_accessible_venue": is_accessible_venue,
         "booth_count": booth_count,
         "constituency_code": cleaned.get("constituency_code", "").upper(),
     }, []
@@ -474,6 +533,8 @@ def _validate_single_row(
     row_number: int,
     raw_row: dict[str, str],
     seen_keys: set[str],
+    seen_block_serials: dict[tuple[str, int], str],
+    existing_block_serials: dict[tuple[str, int], str],
     block_codes_by_code: dict[str, str],
 ) -> tuple[dict[str, Any], list[tuple[str, str, str]]]:
     inj_errors = [(f, "CSV_FORMULA_INJECTION", m) for f, m in _check_formula_injection(raw_row)]
@@ -482,7 +543,14 @@ def _validate_single_row(
 
     cleaned = {k.strip().lower(): (v.strip() if isinstance(v, str) else "") for k, v in raw_row.items() if k}
     validators = {
-        DataImportType.NADRA_CITIZENS: lambda: _validate_nadra_row(cleaned, row_number, seen_keys, block_codes_by_code),
+        DataImportType.NADRA_CITIZENS: lambda: _validate_nadra_row(
+            cleaned,
+            row_number,
+            seen_keys,
+            seen_block_serials,
+            existing_block_serials,
+            block_codes_by_code,
+        ),
         DataImportType.CONSTITUENCIES: lambda: _validate_constituency_row(cleaned, seen_keys),
         DataImportType.BLOCK_MAPPINGS: lambda: _validate_block_mapping_row(cleaned, seen_keys),
         DataImportType.PARTIES: lambda: _validate_party_row(cleaned, seen_keys),
@@ -540,7 +608,22 @@ def validate_data_import(data_import: DataImport) -> DataImport:
         )
 
     block_codes_by_code = {b.code.upper(): str(b.id) for b in BlockCode.objects.all()}
+    existing_block_serials: dict[tuple[str, int], str] = {}
+    if data_import.import_type == DataImportType.NADRA_CITIZENS:
+        for b_id, s_num, c_hash in BlockSerialAssignment.objects.values_list(
+            "block_code_id",
+            "serial_number",
+            "citizen__cnic_lookup_hash",
+        ):
+            existing_block_serials[(str(b_id), s_num)] = c_hash
+        for b_id, s_num, c_hash in NadraCitizen.objects.values_list(
+            "block_code_id",
+            "serial_number",
+            "cnic_lookup_hash",
+        ):
+            existing_block_serials.setdefault((str(b_id), s_num), c_hash)
     seen_keys: set[str] = set()
+    seen_block_serials: dict[tuple[str, int], str] = {}
     staging_objs: list[ImportStagingRow] = []
     error_objs: list[ImportRowError] = []
     total = valid = invalid = 0
@@ -555,6 +638,8 @@ def validate_data_import(data_import: DataImport) -> DataImport:
             row_number=idx,
             raw_row=raw_row,
             seen_keys=seen_keys,
+            seen_block_serials=seen_block_serials,
+            existing_block_serials=existing_block_serials,
             block_codes_by_code=block_codes_by_code,
         )
         safe_raw = {
@@ -604,7 +689,8 @@ def validate_data_import(data_import: DataImport) -> DataImport:
 def _promote_nadra_row(*, payload: dict[str, Any], actor: AdministrativeUser) -> None:
     existing = NadraCitizen.objects.filter(cnic_lookup_hash=payload["cnic_lookup_hash"]).first()
     if existing is None:
-        NadraCitizen.objects.create(**payload, created_by=actor, updated_by=actor)
+        citizen = NadraCitizen.objects.create(**payload, created_by=actor, updated_by=actor)
+        sync_block_serial_assignment(citizen=citizen, actor=actor)
         return
 
     for attr in (
@@ -623,6 +709,7 @@ def _promote_nadra_row(*, payload: dict[str, Any], actor: AdministrativeUser) ->
         setattr(existing, attr, payload[attr])
     existing.updated_by = actor
     existing.save()
+    sync_block_serial_assignment(citizen=existing, actor=actor)
 
     if not existing.is_eligible_for_mvp_voting:
         now = timezone.now()
@@ -790,6 +877,7 @@ def _promote_polling_station_row(locked: DataImport, p: dict[str, Any], actor: A
             "province": p["province"],
             "city": p["city"],
             "address": p["address"],
+            "is_accessible_venue": p.get("is_accessible_venue", True),
             "created_by": actor,
             "updated_by": actor,
         },

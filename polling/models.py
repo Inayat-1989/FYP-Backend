@@ -1,10 +1,16 @@
 from django.db import models
 from django.db.models import F, Q
 
-from core.models import AuditTrackedModel, NonDeletableManager, NonDeletableModel
+from core.models import (
+    AuditTrackedModel,
+    NonDeletableManager,
+    NonDeletableModel,
+    SoftDeletableAuditModel,
+    SoftDeletableManager,
+)
 
 
-class PollingStation(NonDeletableModel, AuditTrackedModel):
+class PollingStation(SoftDeletableAuditModel):
     """Physical polling station venue reusable across elections."""
 
     code = models.CharField(max_length=32, unique=True, db_index=True)
@@ -16,7 +22,8 @@ class PollingStation(NonDeletableModel, AuditTrackedModel):
     is_accessible_venue = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True, db_index=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["code"]

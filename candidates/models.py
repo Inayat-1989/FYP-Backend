@@ -1,20 +1,33 @@
 from django.db import models
 from django.db.models import Q
 
-from core.models import AuditTrackedModel, NonDeletableManager, NonDeletableModel
+from core.models import (
+    AuditTrackedModel,
+    NonDeletableManager,
+    NonDeletableModel,
+    SoftDeletableAuditModel,
+    SoftDeletableManager,
+)
 
 
-class PoliticalParty(NonDeletableModel, AuditTrackedModel):
+class PoliticalParty(SoftDeletableAuditModel):
     """Registered political party or independent candidate grouping."""
 
     code = models.CharField(max_length=32, unique=True, db_index=True)
     name = models.CharField(max_length=255, unique=True)
     name_ur = models.CharField(max_length=255, blank=True)
     short_name = models.CharField(max_length=64, blank=True)
+    flag_image = models.FileField(
+        upload_to="party_flags/",
+        blank=True,
+        default="",
+        help_text="Uploaded party flag image (PNG, JPEG, WEBP, or SVG).",
+    )
     is_independent_group = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True, db_index=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["code"]
@@ -24,7 +37,7 @@ class PoliticalParty(NonDeletableModel, AuditTrackedModel):
         return f"{self.code} - {self.name}"
 
 
-class ElectoralSymbol(NonDeletableModel, AuditTrackedModel):
+class ElectoralSymbol(SoftDeletableAuditModel):
     """Electoral ballot symbol with bilingual English + Urdu TTS metadata (ADR-019/ADR-021)."""
 
     code = models.CharField(max_length=64, unique=True, db_index=True)
@@ -41,6 +54,12 @@ class ElectoralSymbol(NonDeletableModel, AuditTrackedModel):
         max_length=512,
         blank=True,
         help_text="Local relative path under server media storage for symbol artwork.",
+    )
+    symbol_image = models.FileField(
+        upload_to="electoral_symbols/",
+        blank=True,
+        default="",
+        help_text="Uploaded electoral symbol artwork (PNG, JPEG, WEBP, or SVG).",
     )
     tts_label = models.CharField(
         max_length=255,
@@ -60,7 +79,8 @@ class ElectoralSymbol(NonDeletableModel, AuditTrackedModel):
     )
     is_active = models.BooleanField(default=True, db_index=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["code"]
@@ -69,7 +89,7 @@ class ElectoralSymbol(NonDeletableModel, AuditTrackedModel):
         return f"{self.code} - {self.name}"
 
 
-class Candidate(NonDeletableModel, AuditTrackedModel):
+class Candidate(SoftDeletableAuditModel):
     """Master candidate profile reusable across elections."""
 
     full_name = models.CharField(max_length=255, db_index=True)
@@ -85,7 +105,8 @@ class Candidate(NonDeletableModel, AuditTrackedModel):
     biography = models.TextField(blank=True)
     is_active = models.BooleanField(default=True, db_index=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["full_name"]

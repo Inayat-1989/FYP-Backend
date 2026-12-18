@@ -7,8 +7,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 env = environ.Env(
     DJANGO_DEBUG=(bool, False),
     MIN_ELECTION_LEAD_HOURS=(int, 24),
-    VOTER_SESSION_IDLE_MINUTES=(int, 5),
-    VOTER_SESSION_MAX_MINUTES=(int, 5),
+    VOTER_SESSION_IDLE_MINUTES=(int, 10),
+    VOTER_SESSION_MAX_MINUTES=(int, 10),
 )
 
 for candidate_env in (BASE_DIR.parent / ".env", BASE_DIR / ".env"):
@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "voting",
     "results",
     "imports",
+    "governance",
     "ai_assistant",
     "notifications",
 ]
@@ -234,8 +235,20 @@ CNIC_HMAC_SECRET = env("CNIC_HMAC_SECRET", default="dev-cnic-hmac-secret-change-
 CNIC_ENCRYPTION_KEY = env("CNIC_ENCRYPTION_KEY", default="")
 BLIND_CRYPTO_ENCRYPTION_KEY = env("BLIND_CRYPTO_ENCRYPTION_KEY", default="")
 
-# AI Voice Brain & Neural TTS (ADR-021)
+# AI Voice Brain, Grounded LLM, Optional STT & Neural TTS (ADR-021 / EVOT-88)
 AI_BRAIN_PROVIDER = env("AI_BRAIN_PROVIDER", default="deterministic")
+AI_LLM_PROVIDER = env("AI_LLM_PROVIDER", default="none")
+AI_LLM_FALLBACK_PROVIDER = env("AI_LLM_FALLBACK_PROVIDER", default="none")
+AI_LLM_PRIMARY_TIMEOUT_SECONDS = env.float("AI_LLM_PRIMARY_TIMEOUT_SECONDS", default=12.0)
+AI_LLM_FALLBACK_TIMEOUT_SECONDS = env.float("AI_LLM_FALLBACK_TIMEOUT_SECONDS", default=15.0)
+GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
+GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
+OPENAI_API_KEY = env("OPENAI_API_KEY", default="")
+OPENAI_MODEL = env("OPENAI_MODEL", default="gpt-4o-mini")
+OLLAMA_BASE_URL = env("OLLAMA_BASE_URL", default="http://host.docker.internal:11434")
+OLLAMA_MODEL = env("OLLAMA_MODEL", default="qwen2.5:1.5b")
+AI_STT_PROVIDER = env("AI_STT_PROVIDER", default="none")
+FASTER_WHISPER_MODEL = env("FASTER_WHISPER_MODEL", default="base")
 TTS_URDU_VOICE = env("TTS_URDU_VOICE", default="ur-PK-UzmaNeural")
 TTS_ENGLISH_VOICE = env("TTS_ENGLISH_VOICE", default="en-GB-SoniaNeural")
 

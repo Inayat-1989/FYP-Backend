@@ -10,7 +10,12 @@ from core.exceptions import ResourceNotFoundError
 from core.mixins import get_client_ip, get_user_agent
 from elections.models import Election
 from elections.selectors import get_active_open_election
-from results.services import compute_election_results, get_election_results_payload, get_live_turnout_summary
+from results.services import (
+    compute_election_results,
+    evaluate_four_way_conservation,
+    get_election_results_payload,
+    get_live_turnout_summary,
+)
 
 
 class LiveTurnoutSummaryView(APIView):
@@ -69,3 +74,18 @@ class ElectionResultsDetailView(APIView):
     def get(self, request: Request, election_id) -> Response:
         election = get_object_or_404(Election, id=election_id)
         return Response(get_election_results_payload(election=election), status=status.HTTP_200_OK)
+
+
+class ElectionConservationAuditView(APIView):
+    """4-Way Mathematical Conservation & SHA-256 Ballot Chain Audit (safe during OPEN; tallies embargoed)."""
+
+    permission_classes = [IsViewerOrAbove]
+
+    @extend_schema(
+        tags=["Results & Reconciliation"],
+        summary="Get 4-Way Vote Conservation & SHA-256 Ballot Hash-Chain Audit report",
+        responses={200: dict},
+    )
+    def get(self, request: Request, election_id) -> Response:
+        election = get_object_or_404(Election, id=election_id)
+        return Response(evaluate_four_way_conservation(election=election), status=status.HTTP_200_OK)

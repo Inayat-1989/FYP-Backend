@@ -2,7 +2,14 @@ from django.db import models
 from django.utils import timezone
 
 from core.enums import AuthMethod, BiometricProvider, CivilStatus
-from core.models import AuditTrackedModel, NonDeletableManager, NonDeletableModel, UUIDTimeStampedModel
+from core.models import (
+    AuditTrackedModel,
+    NonDeletableManager,
+    NonDeletableModel,
+    SoftDeletableAuditModel,
+    SoftDeletableManager,
+    UUIDTimeStampedModel,
+)
 
 
 class VoterStatus(models.TextChoices):
@@ -23,8 +30,8 @@ class WebAuthnChallengePurpose(models.TextChoices):
     AUTHENTICATION = "AUTHENTICATION", "Authentication (Verification)"
 
 
-class NadraCitizen(NonDeletableModel, AuditTrackedModel):
-    """Permanent civil-registry record (CNIC encrypted at rest + HMAC lookup hash; never deletable)."""
+class NadraCitizen(SoftDeletableAuditModel):
+    """Permanent civil-registry record (CNIC encrypted at rest + HMAC lookup hash; never hard-deletable)."""
 
     cnic_encrypted = models.TextField()
     cnic_lookup_hash = models.CharField(max_length=64, unique=True, db_index=True)
@@ -51,7 +58,8 @@ class NadraCitizen(NonDeletableModel, AuditTrackedModel):
     preferred_language = models.CharField(max_length=8, default="en")
     last_import_reference = models.CharField(max_length=64, blank=True)
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["full_name", "serial_number"]
@@ -75,6 +83,39 @@ class NadraCitizen(NonDeletableModel, AuditTrackedModel):
 
     def __str__(self) -> str:
         return f"{self.full_name} ({self.masked_cnic})"
+
+
+class BlockSerialAssignment(NonDeletableModel, AuditTrackedModel):
+    """Per-block unique serial number registry linking (block_code, serial_number) -> NadraCitizen (EVOT-90)."""
+
+    block_code = models.ForeignKey(
+        "constituencies.BlockCode",
+        on_delete=models.PROTECT,
+        related_name="serial_assignments",
+    )
+    serial_number = models.PositiveIntegerField()
+    citizen = models.OneToOneField(
+        NadraCitizen,
+        on_delete=models.PROTECT,
+        related_name="serial_assignment",
+    )
+
+    objects = NonDeletableManager()
+
+    class Meta:
+        ordering = ["block_code", "serial_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["block_code", "serial_number"],
+                name="uq_block_serial_assignment",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["block_code", "serial_number"], name="idx_block_serial_lookup"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.block_code.code} #{self.serial_number} -> {self.citizen.full_name}"
 
 
 class BiometricCredential(NonDeletableModel, AuditTrackedModel):

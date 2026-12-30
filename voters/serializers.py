@@ -95,6 +95,7 @@ class BiometricCredentialSerializer(serializers.ModelSerializer):
     citizen_name = serializers.CharField(source="citizen.full_name", read_only=True)
     citizen_masked_cnic = serializers.CharField(source="citizen.masked_cnic", read_only=True)
     is_active_credential = serializers.BooleanField(read_only=True)
+    revoked_by_username = serializers.CharField(source="revoked_by.username", read_only=True, default=None)
 
     class Meta:
         model = BiometricCredential
@@ -110,11 +111,18 @@ class BiometricCredentialSerializer(serializers.ModelSerializer):
             "biometric_provider",
             "is_active_credential",
             "revoked_at",
+            "revoked_by",
+            "revoked_by_username",
+            "revocation_reason",
             "last_used_at",
             "created_at",
             "updated_at",
         ]
         read_only_fields = fields
+
+
+class BiometricCredentialRevokeRequestSerializer(serializers.Serializer):
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True, default="")
 
 
 class ElectionVoterSerializer(serializers.ModelSerializer):

@@ -30,6 +30,7 @@ from voting.models import (
     VoterSession,
     VotingParticipation,
     compute_anonymous_ballot_hash,
+    minute_bucket_now,
 )
 from voting.selectors import get_voter_assembly_ballot_candidates, get_voter_participation_flags
 
@@ -352,7 +353,7 @@ def cast_anonymous_ballot(
                     election=election,
                     election_constituency=election_constituency,
                 )
-                .order_by("-chain_sequence", "-cast_at")
+                .order_by("-chain_sequence")
                 .first()
             )
             next_seq = (latest_ballot.chain_sequence + 1) if latest_ballot is not None else 1
@@ -383,6 +384,7 @@ def cast_anonymous_ballot(
                 chain_sequence=next_seq,
                 previous_ballot_hash=prev_hash,
                 ballot_hash=ballot_hash,
+                cast_at=minute_bucket_now(),
             )
     except IntegrityError as exc:
         en_msg = "This ballot token has already been used."

@@ -18,12 +18,12 @@
       "ur": "آپ اپنے تصدیق شدہ ووٹر ڈیش بورڈ پر ہیں۔ یہاں آپ کا باقی سیشن ٹائمر اور قومی و صوبائی اسمبلی کی حیثیت نظر آ رہی ہے۔ ووٹنگ شروع کرنے کے لیے انٹر دبائیں یا 'ووٹ دیں' بولیں۔"
     },
     "NA_BALLOT": {
-      "en": "You are on the National Assembly (NA) ballot. Candidates are shown in randomized order (1 to N) and read aloud with their name, party, and electoral symbol. Speak a number, press keys 1–9, use Arrow keys, or click a row to choose your candidate, then press Enter to confirm.",
-      "ur": "آپ قومی اسمبلی (NA) کے بیلٹ پیپر پر ہیں۔ امیدوار بے ترتیب نمبروں سے دکھائے اور سنائے جا رہے ہیں۔ امیدوار کا نمبر بولیں، کی بورڈ سے نمبر دبائیں، ایرو بٹن استعمال کریں یا قطار پر کلک کریں، پھر تصدیق کے لیے انٹر دبائیں۔"
+      "en": "You are on the National Assembly (NA) ballot. Candidates are shown in randomized order (1 to N) and read aloud with their name, party, and electoral symbol. Speak a candidate number (1 to N), press keys 1–9, use Arrow keys or say 'Next' / 'Previous' to move between candidates, say 'Back' to return to the previous step, or click a row, then press Enter to confirm.",
+      "ur": "آپ قومی اسمبلی (NA) کے بیلٹ پیپر پر ہیں۔ امیدوار بے ترتیب نمبروں سے دکھائے اور سنائے جا رہے ہیں۔ امیدوار کا نمبر بولیں، کی بورڈ سے نمبر دبائیں، ایرو بٹن استعمال کریں یا امیدواروں کے درمیان جانے کے لیے 'اگلا' / 'پچھلا' / 'پیچھے' بولیں، پچھلے مرحلے پر جانے کے لیے 'واپس' بولیں، پھر تصدیق کے لیے انٹر دبائیں۔"
     },
     "PA_BALLOT": {
-      "en": "You are on the Provincial Assembly (PA) ballot. Your NA choice is safely saved as Confirmed (not cast yet). Speak a candidate number, press keys 1–9, use Arrow keys, or click a row to choose your PA candidate, then press Enter to continue to Final Review.",
-      "ur": "آپ صوبائی اسمبلی (PA) کے بیلٹ پیپر پر ہیں۔ آپ کا قومی اسمبلی کا انتخاب محفوظ ہے لیکن ابھی کاسٹ نہیں ہوا۔ صوبائی امیدوار کا نمبر بولیں یا کی بورڈ سے منتخب کریں، پھر حتمی جائزے کے لیے انٹر دبائیں۔"
+      "en": "You are on the Provincial Assembly (PA) ballot. Your NA choice is safely saved as Confirmed (not cast yet). Speak a candidate number (1 to N), press keys 1–9, use Arrow keys or say 'Next' / 'Previous' to browse candidates, say 'Back' to return to the previous step, or click a row, then press Enter to continue to Final Review.",
+      "ur": "آپ صوبائی اسمبلی (PA) کے بیلٹ پیپر پر ہیں۔ آپ کا قومی اسمبلی کا انتخاب محفوظ ہے لیکن ابھی کاسٹ نہیں ہوا۔ صوبائی امیدوار کا نمبر بولیں، کی بورڈ سے منتخب کریں، یا امیدواروں کے درمیان جانے کے لیے 'اگلا' / 'پچھلا' / 'پیچھے' اور پچھلے مرحلے پر جانے کے لیے 'واپس' بولیں، پھر حتمی جائزے کے لیے انٹر دبائیں۔"
     },
     "CONFIRMATION": {
       "en": "You are on a confirmation step. Listen carefully to the candidate name, party, and symbol read back to you. Press Enter or say 'Yes' to confirm and move forward, or press Escape / say 'Back' to change your choice.",
@@ -59,7 +59,7 @@
     },
     {
       "id": "privacy_anonymity",
-      "keywords": ["secret", "private", "anonymous", "privacy", "trace", "track", "blind", "rsa", "link", "who knows", "kisi ko pata", "khufiya", "raaz", "راز", "خفیہ", "پتہ", "شناخت", "رازداری", "گمنام"],
+      "keywords": ["secret", "private", "anonymous", "privacy", "trace", "track", "blind", "rsa", "link", "who knows", "kisi ko pata", "khufiya", "raaz", "completely anonymous", "vote anonymous", "vote secret", "vote private", "ballot secrecy", "ballot privacy", "kept secret", "stay secret", "stays private", "stays anonymous", "راز", "خفیہ", "پتہ", "شناخت", "رازداری", "گمنام", "ووٹ خفیہ", "مکمل خفیہ", "ووٹ گمنام", "ووٹ کی رازداری"],
       "en": "Your vote is mathematically anonymous using 2048-bit RSA blind signatures. After fingerprint verification, the system blind-signs a one-time ballot token without ever seeing it, and your cast ballot is submitted without any voter ID or session header—so no admin, developer, or database query can ever link your CNIC to your chosen candidate.",
       "ur": "آپ کا ووٹ جدید خفیہ دستخط (RSA Blind Signature) کی مدد سے مکمل طور پر گمنام رہتا ہے۔ فنگر پرنٹ تصدیق کے بعد نظام آپ کے بیلٹ ٹوکن پر دیکھے بغیر دستخط کرتا ہے اور ووٹ بغیر کسی شناختی لنک کے جمع ہوتا ہے، اس لیے کوئی ایڈمن یا ڈیٹابیس بھی آپ کے شناختی کارڈ کو آپ کے امیدوار سے نہیں جوڑ سکتا۔"
     },
@@ -71,13 +71,13 @@
     },
     {
       "id": "fingerprint_biometric",
-      "keywords": ["fingerprint", "biometric", "sensor", "thumb", "finger", "windows hello", "scan", "not working", "not enrolled", "angootha", "ungli", "فنگر", "انگلی", "انگوٹھا", "بائیومیٹرک", "سینسر"],
+      "keywords": ["fingerprint", "biometric", "sensor", "thumb", "finger", "windows hello", "scan", "not working", "not enrolled", "angootha", "ungli", "fingerprint verification", "fingerprint sensor", "biometric help", "فنگر", "فنگر پرنٹ", "انگلی", "انگوٹھا", "بائیومیٹرک", "سینسر"],
       "en": "This booth uses the laptop's built-in fingerprint sensor (Windows Hello) to verify your identity—CNIC alone is never enough. If your fingerprint is not enrolled yet or fails to scan, press Enter to retry or ask the polling officer to enroll your fingerprint in the Admin Portal.",
       "ur": "یہ بوتھ آپ کی شناخت کی تصدیق کے لیے لیپ ٹاپ کا بلٹ ان فنگر پرنٹ سینسر استعمال کرتا ہے—صرف شناختی کارڈ کافی نہیں۔ اگر فنگر پرنٹ رجسٹر نہیں یا اسکین ناکام ہو تو دوبارہ کوشش کے لیے انٹر دبائیں یا پولنگ افسر سے رجسٹریشن کروائیں۔"
     },
     {
       "id": "how_to_vote_na_pa",
-      "keywords": ["vote", "ballot", "national", "provincial", "na", "pa", "candidate", "symbol", "party", "kaise", "dalna", "dalun", "ووٹ", "بیلٹ", "قومی", "صوبائی", "امیدوار", "نشان", "کیسے"],
+      "keywords": ["vote", "ballot", "national", "provincial", "na", "pa", "candidate", "symbol", "party", "kaise", "dalna", "dalun", "how to vote", "how do i vote", "cast my na", "ووٹ", "ووٹ کیسے", "بیلٹ", "قومی", "صوبائی", "امیدوار", "نشان", "کیسے"],
       "en": "You cast two ballots in one smooth flow: first National Assembly (NA), then Provincial Assembly (PA). On each ballot, candidates are listed in randomized order with their name, party (or Independent), flag, and electoral symbol. Listen to them, choose by speaking a number, pressing keys 1–9, using Arrow keys, or clicking a row, confirm each assembly, and then give final confirmation to cast both ballots together.",
       "ur": "آپ ایک آسان ترتیب میں دو ووٹ ڈالتے ہیں: پہلے قومی اسمبلی (NA) اور پھر صوبائی اسمبلی (PA)۔ ہر بیلٹ پر امیدواروں کا نام، جماعت یا آزاد حیثیت، جھنڈا اور انتخابی نشان بے ترتیب نمبروں کے ساتھ سنایا جاتا ہے۔ نمبر بول کر، کی بورڈ دبا کر یا کلک کر کے انتخاب کریں، دونوں کی تصدیق کریں اور حتمی اسکرین پر دونوں ووٹ کاسٹ کریں۔"
     },
@@ -95,21 +95,21 @@
     },
     {
       "id": "keyboard_controls",
-      "keywords": ["key", "button", "keyboard", "shortcut", "tab", "escape", "esc", "repeat", "arrow", "space", "enter", "بٹن", "کی بورڈ", "شارٹ کٹ", "ٹیب", "اسکیپ", "آر", "ایرو", "انٹر"],
-      "en": "Every control works by keyboard: Enter or Space confirms, Escape goes back or clears, R repeats guidance, Tab switches Urdu and English, keys 1–9 or Arrow Up/Down choose candidates, V mutes or unmutes voice, [ and ] adjust volume, S changes speech speed, minus and plus zoom text, B dims screen brightness, H toggles High-Contrast mode, M toggles the microphone, L signs out when logged in, and F1 opens or closes this assistant.",
-      "ur": "ہر سہولت کی بورڈ سے کام کرتی ہے: تصدیق کے لیے انٹر یا اسپیس، واپس جانے کے لیے اسکیپ، دوبارہ سننے کے لیے آر، زبان کے لیے ٹیب، امیدواروں کے لیے 1 سے 9 یا ایرو بٹن، آواز میوٹ کے لیے وی، والیوم کے لیے [ اور ]، آواز کی رفتار کے لیے ایس، زوم کے لیے مائنس اور پلس، اسکرین کم روشنی کے لیے بی، ہائی کنٹراسٹ کے لیے ایچ، مائیک کے لیے ایم، لاگ آؤٹ کے لیے ایل، اور اس مددگار کے لیے ایف ون دبائیں۔"
+      "keywords": ["key", "button", "keyboard", "shortcut", "keyboard shortcut", "keyboard shortcuts", "tab", "escape", "esc", "repeat", "arrow", "space", "enter", "بٹن", "کی بورڈ", "کی بورڈ شارٹ کٹ", "شارٹ کٹ", "ٹیب", "اسکیپ", "آر", "ایرو", "انٹر"],
+      "en": "Every control works by keyboard: Enter or Space confirms, Escape goes back or clears, R repeats guidance, Tab switches Urdu and English, keys 1–9 or Arrow Up/Down choose candidates, V mutes or unmutes voice, [ and ] adjust volume, S changes speech speed (0.5x, 0.75x, 1x, 1.12x, 1.5x, 2x), minus and plus zoom text, B dims screen brightness, H toggles High-Contrast mode, M toggles the microphone, Alt+B switches Speaker Echo-Safe and Headphone Barge-In mode, L signs out when logged in, and F1 opens or closes this assistant.",
+      "ur": "ہر سہولت کی بورڈ سے کام کرتی ہے: تصدیق کے لیے انٹر یا اسپیس، واپس جانے کے لیے اسکیپ، دوبارہ سننے کے لیے آر، زبان کے لیے ٹیب، امیدواروں کے لیے 1 سے 9 یا ایرو بٹن، آواز میوٹ کے لیے وی، والیوم کے لیے [ اور ]، آواز کی رفتار (0.5x، 0.75x، 1x، 1.12x، 1.5x، 2x) کے لیے ایس، زوم کے لیے مائنس اور پلس، اسکرین کم روشنی کے لیے بی، ہائی کنٹراسٹ کے لیے ایچ، مائیک کے لیے ایم، ہیڈ فون بارج ان کے لیے آلٹ بی، لاگ آؤٹ کے لیے ایل، اور اس مددگار کے لیے ایف ون دبائیں۔"
     },
     {
       "id": "voice_microphone",
-      "keywords": ["voice", "mic", "microphone", "speak", "speech", "talk", "wake word", "listen", "bol", "awaaz se", "مائیک", "بول کر", "آواز سے", "سننا"],
-      "en": "Voice control is built in and echo-safe: the microphone automatically pauses while the system speaks so there are no audio loops. You can say numbers (1, 2, 3), 'Next', 'Back', 'Repeat', 'Confirm', 'Urdu', 'English', or say 'Hey' / 'Madad' anytime to open this assistant. Press M or click the Mic button to pause or resume voice input.",
-      "ur": "وائس کنٹرول خودکار اور ایکو سے محفوظ ہے: جب سسٹم بولتا ہے تو مائیک خود رک جاتا ہے۔ آپ نمبر (ایک، دو، تین)، 'اگلا'، 'واپس'، 'دوبارہ'، 'ہاں'، 'اردو'، 'انگریزی' بول سکتے ہیں، یا کسی بھی وقت 'مدد' بول کر یہ اسسٹنٹ کھول سکتے ہیں۔ مائیک آن یا آف کرنے کے لیے ایم دبائیں۔"
+      "keywords": ["voice", "mic", "microphone", "speak", "speech", "talk", "wake word", "listen", "bol", "awaaz se", "voice command", "voice commands", "voice control", "voice controls", "وائس کنٹرول", "مائیک", "بول کر", "آواز سے", "سننا"],
+      "en": "Voice control is built in and echo-safe: the microphone automatically pauses while the system speaks so there are no audio loops. On ballot screens you can say candidate numbers (1 to 25), 'Next' or 'Previous' to move between candidates, and 'Back' to return to the previous step. Anytime you can say 'Repeat', 'Confirm', 'Urdu', 'English', or 'Hey' / 'Madad' to open this assistant. Press M or click the Mic button to pause or resume voice input.",
+      "ur": "وائس کنٹرول خودکار اور ایکو سے محفوظ ہے: جب سسٹم بولتا ہے تو مائیک خود رک جاتا ہے۔ بیلٹ اسکرین پر آپ امیدواروں کے نمبر (1 سے 25)، امیدواروں کے درمیان جانے کے لیے 'اگلا' یا 'پچھلا' / 'پیچھے'، اور پچھلے مرحلے پر واپس جانے کے لیے 'واپس' بول سکتے ہیں۔ آپ کسی بھی وقت 'دوبارہ'، 'ہاں'، 'اردو'، 'انگریزی' یا 'مدد' بول سکتے ہیں۔ مائیک آن یا آف کرنے کے لیے ایم دبائیں۔"
     },
     {
       "id": "audio_speed_volume",
-      "keywords": ["speed", "fast", "slow", "volume", "loud", "quiet", "mute", "sound", "tts", "audio", "awaaz", "tez", "ahista", "رفتار", "والیوم", "آواز", "تیز", "آہستہ", "میوٹ", "خاموش"],
-      "en": "Press V anytime to mute or unmute voice guidance, press [ to lower volume or ] to raise volume (20% to 100%), and press S to cycle speech speed between 0.5x, 1x, 1.5x, and 2x. You can also say 'mute', 'volume up', 'volume down', or 'change speed', or click the top header buttons.",
-      "ur": "آواز بند یا چالو کرنے کے لیے وی (V)، والیوم کم کرنے کے لیے [ یا زیادہ کرنے کے لیے ]، اور آواز کی رفتار 0.5x، 1x، 1.5x یا 2x بدلنے کے لیے ایس (S) دبائیں۔ آپ بول کر یا اوپری ہیڈر کے بٹنوں سے بھی یہ تبدیلیاں کر سکتے ہیں۔"
+      "keywords": ["speed", "speech speed", "fast", "slow", "volume", "loud", "quiet", "mute", "sound", "tts", "audio", "awaaz", "tez", "ahista", "رفتار", "آواز کی رفتار", "والیوم", "آواز", "تیز", "آہستہ", "میوٹ", "خاموش"],
+      "en": "Press V anytime to mute or unmute voice guidance, press [ to lower volume or ] to raise volume (20% to 100%), and press S to cycle speech speed through 0.5x, 0.75x, 1x, 1.12x, 1.5x, and 2x. You can also say 'mute', 'louder', 'quieter', 'faster', or 'slower', or click the top header buttons.",
+      "ur": "آواز بند یا چالو کرنے کے لیے وی (V)، والیوم کم کرنے کے لیے [ یا زیادہ کرنے کے لیے ]، اور آواز کی رفتار 0.5x، 0.75x، 1x، 1.12x، 1.5x اور 2x کے درمیان بدلنے کے لیے ایس (S) دبائیں۔ آپ بول کر ('خاموش'، 'آواز بڑھائیں'، 'آواز کم'، 'تیز بولیں'، 'آہستہ بولیں') یا اوپری ہیڈر کے بٹنوں سے بھی یہ تبدیلیاں کر سکتے ہیں۔"
     },
     {
       "id": "visual_contrast_zoom",
@@ -119,13 +119,13 @@
     },
     {
       "id": "language_switch",
-      "keywords": ["language", "urdu", "english", "switch", "translate", "zaban", "زبان", "اردو", "انگریزی", "بدلنا"],
+      "keywords": ["language", "urdu", "english", "switch", "translate", "zaban", "زبان", "اردو", "انگریزی", "انگلش", "بدلنا"],
       "en": "You can switch between Urdu and English at any time by pressing the Tab key, clicking the language toggle in the top header, or saying 'Urdu' or 'English'. Both on-screen text and voice narration switch instantly.",
-      "ur": "آپ کسی بھی وقت ٹیب بٹن دبا کر، ہیڈر میں زبان کے بٹن پر کلک کر کے، یا 'اردو' یا 'انگریزی' بول کر زبان بدل سکتے ہیں۔ اسکرین کی تحریر اور آواز دونوں فوراً تبدیل ہو جائیں گی۔"
+      "ur": "آپ کسی بھی وقت ٹیب بٹن دبا کر، ہیڈر میں زبان کے بٹن پر کلک کر کے، یا 'اردو' یا 'انگریزی' / 'انگلش' بول کر زبان بدل سکتے ہیں۔ اسکرین کی تحریر اور آواز دونوں فوراً تبدیل ہو جائیں گی۔"
     },
     {
       "id": "session_timeout",
-      "keywords": ["time", "timer", "timeout", "expire", "logout", "sign out", "exit", "minutes", "waqt", "وقت", "ٹائمر", "ختم", "لاگ آؤٹ", "بند"],
+      "keywords": ["time", "timer", "timeout", "session timer", "session timeout", "expire", "logout", "sign out", "exit", "minutes", "waqt", "وقت", "ٹائمر", "سیشن ٹائمر", "ختم", "لاگ آؤٹ", "بند"],
       "en": "For booth privacy, your session has an active countdown timer shown at the top. If time runs out or you leave the booth idle, the session automatically logs out and clears all in-memory selections. After casting, the booth signs out automatically in 10 seconds, or you can press Enter to exit immediately.",
       "ur": "بوتھ کی رازداری کے لیے اوپر سیشن کا ٹائمر چلتا رہتا ہے۔ وقت ختم ہونے یا غیر فعال رہنے پر سیشن خودکار بند ہو جاتا ہے اور تمام عارضی انتخاب صاف ہو جاتے ہیں۔ ووٹ کاسٹ کرنے کے بعد 10 سیکنڈ میں خودکار لاگ آؤٹ ہو جاتا ہے، یا آپ انٹر دبا کر فوراً نکل سکتے ہیں۔"
     },

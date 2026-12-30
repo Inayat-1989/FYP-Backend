@@ -31,14 +31,24 @@ from elections.serializers import (
     ElectionTransitionSerializer,
     ElectionUpdateSerializer,
 )
-from elections.services import create_election, transition_election_status, update_election
+from elections.services import (
+    create_election,
+    transition_election_status,
+    update_election,
+    validate_election_schedule,
+)
+from governance.mixins import GovernedMasterMixin
 from governance.models import ApprovalRequestType
 from governance.serializers import (
     ChangeApprovalRequestSerializer,
     PendingApprovalAcceptedSerializer,
     SoftDeleteReasonSerializer,
 )
-from governance.services import soft_delete_governed_record, submit_approval_request
+from governance.services import (
+    assert_master_record_not_frozen,
+    soft_delete_governed_record,
+    submit_approval_request,
+)
 
 
 class ElectionsSummaryView(APIView):
@@ -59,7 +69,7 @@ class ElectionsSummaryView(APIView):
     list=extend_schema(tags=["Elections"], summary="List elections (paginated, searchable)"),
     retrieve=extend_schema(tags=["Elections"], summary="Retrieve an election"),
 )
-class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
+class ElectionViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.ModelViewSet):
     """Election lifecycle management API (non-deletable, frozen after DRAFT, strict reconciliation)."""
 
     serializer_class = ElectionSerializer
@@ -69,6 +79,7 @@ class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
     ordering_fields = ["code", "title", "status", "scheduled_start_at", "created_at"]
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     protected_resource_name = "Election"
+    governed_model_name = "Election"
 
     def get_queryset(self):
         return get_elections_queryset()
@@ -84,16 +95,30 @@ class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["Elections"],
-        summary="Create a new DRAFT election",
+        summary="Create a new DRAFT election (Maker-Checker: Managers queue for SUPER_ADMIN approval)",
         request=ElectionCreateSerializer,
-        responses={201: ElectionSerializer},
+        responses={201: ElectionSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = ElectionCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        validate_election_schedule(
+            scheduled_start_at=data["scheduled_start_at"],
+            scheduled_end_at=data["scheduled_end_at"],
+            timezone_name=data.get("timezone_name", "Asia/Karachi"),
+            enforce_lead_time=True,
+        )
+        queued = self._maybe_queue_master_create(
+            request=request,
+            validated_data=data,
+            target_label=f"{data['code']} - {data['title']}",
+        )
+        if queued is not None:
+            return queued
         election = create_election(
             actor=request.user,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -101,18 +126,29 @@ class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["Elections"],
-        summary="Update a DRAFT election (blocked once frozen)",
+        summary="Update a DRAFT election (Maker-Checker for Managers; blocked once frozen)",
         request=ElectionUpdateSerializer,
-        responses={200: ElectionSerializer},
+        responses={200: ElectionSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         election = self.get_object()
         serializer = ElectionUpdateSerializer(data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        assert_master_record_not_frozen(election, action_label="update")
+        validate_election_schedule(
+            scheduled_start_at=data.get("scheduled_start_at", election.scheduled_start_at),
+            scheduled_end_at=data.get("scheduled_end_at", election.scheduled_end_at),
+            timezone_name=data.get("timezone_name", election.timezone_name),
+            enforce_lead_time=True,
+        )
+        queued = self._maybe_queue_master_update(request=request, instance=election, validated_data=data)
+        if queued is not None:
+            return queued
         updated = update_election(
             actor=request.user,
             election=election,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -223,9 +259,9 @@ class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
 
     @extend_schema(
         tags=["Elections"],
-        summary="Traceable soft-delete for a DRAFT election (blocked once election leaves DRAFT)",
+        summary="Traceable soft-delete for a DRAFT election (Maker-Checker for Managers; blocked once frozen)",
         request=SoftDeleteReasonSerializer,
-        responses={200: ElectionSerializer},
+        responses={200: ElectionSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     @action(
         detail=True,
@@ -237,10 +273,36 @@ class ElectionViewSet(NonDeletableViewSetMixin, viewsets.ModelViewSet):
         election = self.get_object()
         serializer = SoftDeleteReasonSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        reason = serializer.validated_data["reason"]
+
+        assert_master_record_not_frozen(election, action_label="soft-delete")
+
+        if request.user.role == AdminRole.ELECTION_MANAGER:
+            approval_req = submit_approval_request(
+                actor=request.user,
+                request_type=ApprovalRequestType.MASTER_SOFT_DELETE,
+                target_model="Election",
+                target_id=str(election.id),
+                target_label=f"Election: {election}",
+                proposed_payload={"is_deleted": True},
+                before_snapshot={"code": election.code, "title": election.title, "status": election.status},
+                reason=reason,
+                ip_address=get_client_ip(request),
+                user_agent=get_user_agent(request),
+            )
+            return Response(
+                {
+                    "pending_approval": True,
+                    "message": f"Soft-delete for Election '{election.code}' submitted to Super Admin Approval Queue.",
+                    "approval_request": ChangeApprovalRequestSerializer(approval_req).data,
+                },
+                status=status.HTTP_202_ACCEPTED,
+            )
+
         soft_delete_governed_record(
             instance=election,
             actor=request.user,
-            reason=serializer.validated_data["reason"],
+            reason=reason,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )

@@ -25,13 +25,65 @@ BILINGUAL_ERROR_CATALOG: dict[str, tuple[str, str]] = {
         "This CNIC record is marked deceased and cannot be used to sign in.",
         "یہ شناختی کارڈ ریکارڈ وفات شدہ کے طور پر درج ہے، اس لیے لاگ ان ممکن نہیں۔",
     ),
+    "CITIZEN_CIVIL_STATUS_INACTIVE": (
+        "This CNIC record is currently inactive or suspended and cannot be used to sign in.",
+        "یہ شناختی کارڈ ریکارڈ فی الحال غیر فعال یا معطل ہے، اس لیے لاگ ان ممکن نہیں۔",
+    ),
+    "CNIC_REQUIRED": (
+        "Please enter your 13-digit CNIC number before continuing.",
+        "آگے بڑھنے سے پہلے براہ کرم اپنا تیرہ ہندسوں کا شناختی کارڈ نمبر درج کریں۔",
+    ),
+    "BOTH_VOTES_ALREADY_CAST": (
+        "You have already cast both your National Assembly and Provincial Assembly votes in this election.",
+        "آپ اس الیکشن میں قومی اور صوبائی اسمبلی دونوں کے ووٹ پہلے ہی ڈال چکے ہیں۔",
+    ),
     "BIOMETRIC_NOT_ENROLLED": (
         "Your fingerprint is not enrolled on this booth yet. Please ask the polling officer to enroll it.",
         "آپ کا فنگر پرنٹ ابھی رجسٹر نہیں ہوا۔ براہ کرم پولنگ افسر سے اپنا فنگر پرنٹ رجسٹر کروائیں۔",
     ),
+    "BIOMETRIC_CREDENTIAL_NOT_FOUND": (
+        "Your enrolled fingerprint credential was not found. Please ask the polling officer for assistance.",
+        "آپ کا رجسٹرڈ فنگر پرنٹ ریکارڈ نہیں مل سکا۔ براہ کرم پولنگ افسر سے مدد لیں۔",
+    ),
+    "BIOMETRIC_CREDENTIAL_REQUIRED": (
+        "Fingerprint verification is required to sign in. Please place your finger on the sensor.",
+        "لاگ ان کے لیے فنگر پرنٹ کی تصدیق ضروری ہے۔ براہ کرم اپنی انگلی سینسر پر رکھیں۔",
+    ),
     "BIOMETRIC_VERIFICATION_FAILED": (
         "Your fingerprint could not be verified. Please place your finger firmly and try again.",
         "آپ کے فنگر پرنٹ کی تصدیق نہ ہو سکی۔ براہ کرم اپنی انگلی اچھی طرح رکھ کر دوبارہ کوشش کریں۔",
+    ),
+    "BIOMETRIC_ASSERTION_FAILED": (
+        "Your fingerprint could not be verified. Please place your finger firmly and try again.",
+        "آپ کے فنگر پرنٹ کی تصدیق نہ ہو سکی۔ براہ کرم اپنی انگلی اچھی طرح رکھ کر دوبارہ کوشش کریں۔",
+    ),
+    "WEBAUTHN_ASSERTION_FAILED": (
+        "Your fingerprint scan could not be verified. Please place your finger firmly and try again.",
+        "آپ کے فنگر پرنٹ اسکین کی تصدیق نہ ہو سکی۔ براہ کرم اپنی انگلی اچھی طرح رکھ کر دوبارہ کوشش کریں۔",
+    ),
+    "WEBAUTHN_ATTESTATION_FAILED": (
+        "Fingerprint enrollment could not be verified. Please try scanning the fingerprint again.",
+        "فنگر پرنٹ کی رجسٹریشن کی تصدیق نہ ہو سکی۔ براہ کرم دوبارہ اسکین کریں۔",
+    ),
+    "BIOMETRIC_REPLAY_DETECTED": (
+        "A biometric security anomaly was detected. Please contact the polling officer immediately.",
+        "فنگر پرنٹ کی حفاظت میں مسئلہ پایا گیا ہے۔ براہ کرم فوراً پولنگ افسر سے رابطہ کریں۔",
+    ),
+    "BALLOT_TOKEN_REPLAY": (
+        "This anonymous ballot token has already been used and cannot be submitted again.",
+        "یہ خفیہ ووٹ ٹوکن پہلے ہی استعمال ہو چکا ہے اور دوبارہ جمع نہیں کیا جا سکتا۔",
+    ),
+    "CANDIDATE_CONSTITUENCY_MISMATCH": (
+        "The selected candidate does not belong to your assigned constituency.",
+        "منتخب امیدوار آپ کے مقررہ حلقے سے تعلق نہیں رکھتا۔",
+    ),
+    "EMPTY_AUDIO": (
+        "No speech was detected in the audio clip. Please speak clearly and try again.",
+        "آڈیو کلپ میں کوئی آواز ریکارڈ نہیں ہوئی۔ براہ کرم واضح آواز میں دوبارہ بولیں۔",
+    ),
+    "AUDIO_TOO_LARGE": (
+        "The voice recording was too long. Please speak a shorter command and try again.",
+        "آواز کی ریکارڈنگ بہت طویل تھی۔ براہ کرم مختصر جملہ بول کر دوبارہ کوشش کریں۔",
     ),
     "NO_OPEN_ELECTION": (
         "No election is currently open for voting. Please wait for the polling officer.",

@@ -1,3 +1,7 @@
+import io
+
+from django.http import FileResponse
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -6,7 +10,13 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import BlockDeletePermission, IsElectionManagerOrAbove, IsViewerOrAbove
+from accounts.permissions import (
+    BlockDeletePermission,
+    IsElectionManagerOrAbove,
+    IsSuperAdminOrAbove,
+    IsViewerOrAbove,
+)
+from audit.services import record_audit_event
 from core.enums import AdminRole
 from core.exceptions import DomainError
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
@@ -27,7 +37,7 @@ from imports.serializers import (
     ImportsSummarySerializer,
     ImportStagingRowSerializer,
 )
-from imports.services import promote_data_import, upload_and_stage_csv
+from imports.services import promote_data_import, resolve_stored_import_path, upload_and_stage_csv
 
 
 class ImportsSummaryView(APIView):
@@ -78,7 +88,10 @@ class DataImportUploadView(APIView):
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
-        return Response(DataImportSerializer(data_import).data, status=status.HTTP_201_CREATED)
+        return Response(
+            DataImportSerializer(data_import, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 @extend_schema_view(
@@ -174,4 +187,36 @@ class DataImportViewSet(NonDeletableViewSetMixin, viewsets.ReadOnlyModelViewSet)
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
-        return Response(DataImportSerializer(promoted).data, status=status.HTTP_200_OK)
+        return Response(DataImportSerializer(promoted, context={"request": request}).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=["CSV Data Imports"],
+        summary="Download retained raw CSV file (SUPER_ADMIN / CREATOR_SUPERUSER only; audited)",
+        responses={200: OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get"], url_path="download", permission_classes=[IsSuperAdminOrAbove])
+    def download(self, request: Request, pk=None) -> FileResponse:
+        data_import = self.get_object()
+        file_path = resolve_stored_import_path(data_import)
+        record_audit_event(
+            action="DATA_IMPORT_DOWNLOADED",
+            resource_type="DataImport",
+            resource_id=str(data_import.id),
+            actor=request.user,
+            reason=f"Downloaded retained {data_import.import_type} CSV '{data_import.original_filename}'.",
+            ip_address=get_client_ip(request),
+            user_agent=get_user_agent(request),
+            metadata={
+                "import_type": data_import.import_type,
+                "file_sha256": data_import.file_sha256,
+                "original_filename": data_import.original_filename,
+            },
+        )
+        response = FileResponse(
+            io.BytesIO(file_path.read_bytes()),
+            content_type="text/csv",
+            as_attachment=True,
+            filename=data_import.original_filename,
+        )
+        response["Cache-Control"] = "no-store"
+        return response

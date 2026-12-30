@@ -36,6 +36,16 @@ jobs:
           pip install -r requirements-dev.txt
       - name: Ruff lint check
         run: ruff check .
+      - name: Check Django migrations drift
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.testing
+          DATABASE_URL: postgres://evoting:evoting_test_password@localhost:5432/evoting_test
+        run: python manage.py makemigrations --check --dry-run
+      - name: Validate OpenAPI schema (0 warnings)
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.testing
+          DATABASE_URL: postgres://evoting:evoting_test_password@localhost:5432/evoting_test
+        run: python manage.py spectacular --file /dev/null --fail-on-warn
       - name: Run pytest against PostgreSQL
         env:
           DJANGO_SETTINGS_MODULE: config.settings.testing

@@ -10,6 +10,12 @@ REQUEST_ID_HEADER = "HTTP_X_REQUEST_ID"
 RESPONSE_ID_HEADER = "X-Request-ID"
 SAFE_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 HTML_PASSTHROUGH_PREFIXES = ("/admin/", "/static/", "/media/")
+NO_STORE_PATH_PREFIXES = (
+    "/api/v1/accounts/auth/",
+    "/api/v1/voters/auth/",
+    "/api/v1/voters/session/",
+)
+CACHEABLE_AUTH_SUBPATHS = ("/api/v1/voters/auth/tts/",)
 HTTP_ERROR_STATUS_FLOOR = 400
 
 STATUS_CODE_DEFAULTS: dict[int, tuple[str, str, str]] = {
@@ -59,7 +65,7 @@ class RequestIDMiddleware:
         request.request_id = request_id
         response = self.get_response(request)
         response[RESPONSE_ID_HEADER] = request_id
-        if request.path.startswith(("/api/v1/accounts/auth/", "/api/v1/voters/auth/", "/api/v1/voters/session/")):
+        if request.path.startswith(NO_STORE_PATH_PREFIXES) and not request.path.startswith(CACHEABLE_AUTH_SUBPATHS):
             response["Cache-Control"] = "no-store"
             response["Pragma"] = "no-cache"
         return response

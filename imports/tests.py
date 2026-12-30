@@ -30,7 +30,8 @@ def _make_admin(username: str, role: str) -> AdministrativeUser:
 
 @pytest.mark.django_db
 def test_nadra_csv_validation_formula_injection_retention_and_safe_deceased_reupload(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
+    settings.MEDIA_ROOT = tmp_path / "media"
+    settings.PRIVATE_IMPORTS_ROOT = tmp_path / "private_imports"
     manager = _make_admin("imp_mgr", AdminRole.SUPER_ADMIN)
     viewer = _make_admin("imp_view", AdminRole.VIEWER)
 
@@ -114,8 +115,10 @@ def test_nadra_csv_validation_formula_injection_retention_and_safe_deceased_reup
     assert ok_data["status"] == DataImportStatus.VALIDATED
     assert ok_data["valid_rows"] == 2
     assert len(ok_data["file_sha256"]) == 64
-    retained_path = Path(settings.MEDIA_ROOT) / ok_data["stored_file_path"]
+    retained_path = Path(settings.PRIVATE_IMPORTS_ROOT) / ok_data["stored_file_path"]
     assert retained_path.exists()
+    assert not (Path(settings.MEDIA_ROOT) / ok_data["stored_file_path"]).exists()
+    assert APIClient().get(f"/media/{ok_data['stored_file_path']}").status_code == 404
 
     # Staging rows never leak raw plaintext CNIC
     staged = mgr_client.get(f"/api/v1/imports/{ok_data['id']}/staging-rows/").json()["results"]
@@ -190,7 +193,8 @@ def test_nadra_csv_validation_formula_injection_retention_and_safe_deceased_reup
 
 @pytest.mark.django_db
 def test_ecp_electoral_setup_csv_importers_end_to_end(settings, tmp_path):
-    settings.MEDIA_ROOT = tmp_path
+    settings.MEDIA_ROOT = tmp_path / "media"
+    settings.PRIVATE_IMPORTS_ROOT = tmp_path / "private_imports"
     manager = _make_admin("ecp_mgr", AdminRole.SUPER_ADMIN)
     client = APIClient()
     client.force_authenticate(user=manager)

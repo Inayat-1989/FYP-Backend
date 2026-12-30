@@ -37,7 +37,13 @@ class ChangeApprovalRequestSerializer(serializers.ModelSerializer):
     def get_safe_proposed_payload(self, obj: ChangeApprovalRequest) -> dict:
         payload = dict(obj.proposed_payload or {})
         payload.pop("_cnic_encrypted", None)
-        return payload
+        sanitized: dict = {}
+        for key, value in payload.items():
+            if isinstance(value, dict) and "_staged_upload_path" in value:
+                sanitized[key] = {"filename": value.get("filename", "")}
+            else:
+                sanitized[key] = value
+        return sanitized
 
 
 class ChangeApprovalSubmitSerializer(serializers.Serializer):
@@ -55,6 +61,13 @@ class ApprovalDecisionSerializer(serializers.Serializer):
 
 class SoftDeleteReasonSerializer(serializers.Serializer):
     reason = serializers.CharField(min_length=3, max_length=1000)
+
+
+class SoftDeleteResultSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    model = serializers.CharField()
+    is_deleted = serializers.BooleanField()
+    deletion_reason = serializers.CharField()
 
 
 class GovernanceSummarySerializer(serializers.Serializer):

@@ -117,9 +117,23 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
     viewer_client = APIClient()
     _login_via_3_layers(viewer_client, identifier="int_viewer", password="ViewerIntPassword123!", pin="445566")
 
-    # 3. ELECTION_MANAGER creates election, NA/PA hierarchy, blocks, mappings (initially mismatched), candidates, polling
+    # 3. SUPER_ADMIN creates election, NA/PA hierarchy, blocks, mappings (initially mismatched), candidates, polling
+    # (while ELECTION_MANAGER additions queue via 202 Maker-Checker per US-019 AC #2)
     now = timezone.now()
-    elec_resp = mgr_client.post(
+    mgr_queued_elec = mgr_client.post(
+        "/api/v1/elections/",
+        {
+            "code": "INT-GE-MGR-QUEUE",
+            "title": "Manager Queued Election",
+            "timezone_name": "Asia/Karachi",
+            "scheduled_start_at": (now + timedelta(minutes=10)).isoformat(),
+            "scheduled_end_at": (now + timedelta(hours=8)).isoformat(),
+        },
+        format="json",
+    )
+    assert mgr_queued_elec.status_code == 202
+
+    elec_resp = super_client.post(
         "/api/v1/elections/",
         {
             "code": "INT-GE-2026",
@@ -134,12 +148,12 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
     assert elec_resp.status_code == 201
     eid = elec_resp.json()["id"]
 
-    na_id = mgr_client.post(
+    na_id = super_client.post(
         "/api/v1/constituencies/",
         {"code": "NA-201", "name": "Lahore Central", "assembly_type": AssemblyType.NATIONAL, "province": "Punjab"},
         format="json",
     ).json()["id"]
-    pa1_id = mgr_client.post(
+    pa1_id = super_client.post(
         "/api/v1/constituencies/",
         {
             "code": "PP-201-A",
@@ -150,7 +164,7 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
         },
         format="json",
     ).json()["id"]
-    pa2_id = mgr_client.post(
+    pa2_id = super_client.post(
         "/api/v1/constituencies/",
         {
             "code": "PP-201-B",
@@ -162,12 +176,12 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
         format="json",
     ).json()["id"]
 
-    blk1_id = mgr_client.post(
+    blk1_id = super_client.post(
         "/api/v1/constituencies/blocks/",
         {"code": "BLK-INT-01", "province": "Punjab", "city": "Lahore"},
         format="json",
     ).json()["id"]
-    blk2_id = mgr_client.post(
+    blk2_id = super_client.post(
         "/api/v1/constituencies/blocks/",
         {"code": "BLK-INT-02", "province": "Punjab", "city": "Lahore"},
         format="json",
@@ -215,12 +229,12 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
     ).json()["id"]
 
     # 4. Nominate bilingual candidates & set up polling stations with non-overlapping 100-voter ranges
-    party_id = mgr_client.post(
+    party_id = super_client.post(
         "/api/v1/candidates/parties/",
         {"code": "INTP", "name": "Integration Party", "name_ur": "انٹیگریشن پارٹی"},
         format="json",
     ).json()["id"]
-    sym_id = mgr_client.post(
+    sym_id = super_client.post(
         "/api/v1/candidates/symbols/",
         {
             "code": "SYM-CRESCENT",
@@ -231,7 +245,7 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
         },
         format="json",
     ).json()["id"]
-    cand_id = mgr_client.post(
+    cand_id = super_client.post(
         "/api/v1/candidates/",
         {"full_name": "Zainab Noor", "full_name_ur": "زینب نور", "party": party_id},
         format="json",
@@ -245,7 +259,7 @@ def test_integration_end_to_end_sprint2_and_sprint3_electoral_lifecycle():
     assert "Zainab Noor" in nom_resp.json()["tts_label"]
     assert "زینب نور" in nom_resp.json()["tts_label_ur"]
 
-    ps1_id = mgr_client.post(
+    ps1_id = super_client.post(
         "/api/v1/polling/",
         {"code": "PS-INT-01", "name": "Accessible Center 1", "province": "Punjab", "city": "Lahore"},
         format="json",

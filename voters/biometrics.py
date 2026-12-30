@@ -146,6 +146,7 @@ def verify_biometric_registration(
         raise BiometricVerificationError(
             detail=f"WebAuthn registration attestation verification failed: {exc}",
             code="WEBAUTHN_ATTESTATION_FAILED",
+            accessible_message="Fingerprint enrollment could not be verified. Please try scanning again.",
         ) from exc
 
     return VerifiedRegistrationResult(
@@ -190,11 +191,17 @@ def verify_biometric_authentication(
             raise BiometricVerificationError(
                 detail="Biometric assertion signature or challenge verification failed.",
                 code="BIOMETRIC_ASSERTION_FAILED",
+                accessible_message=(
+                    "Your fingerprint could not be verified. Please place your finger firmly and try again."
+                ),
             )
         if stored_sign_count > 0 and new_sign_count <= stored_sign_count:
             raise BiometricVerificationError(
                 detail="Potential cloned authenticator detected: sign_count did not advance.",
                 code="BIOMETRIC_REPLAY_DETECTED",
+                accessible_message=(
+                    "A biometric security anomaly was detected. Please contact the polling officer immediately."
+                ),
             )
         return VerifiedAuthenticationResult(
             credential_id=credential_id,
@@ -216,6 +223,9 @@ def verify_biometric_authentication(
         raise BiometricVerificationError(
             detail=f"WebAuthn biometric assertion failed: {exc}",
             code="WEBAUTHN_ASSERTION_FAILED",
+            accessible_message=(
+                "Your fingerprint scan could not be verified. Please place your finger firmly and try again."
+            ),
         ) from exc
 
     return VerifiedAuthenticationResult(

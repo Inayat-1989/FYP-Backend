@@ -28,14 +28,26 @@ def _extract_voter_token(request: HttpRequest) -> str | None:
     return request.COOKIES.get(cookie_name) or None
 
 
-def _expired_response(request: HttpRequest, *, code: str, message: str, accessible_message: str) -> JsonResponse:
+def _expired_response(
+    request: HttpRequest,
+    *,
+    code: str,
+    message: str,
+    accessible_message: str,
+    accessible_message_ur: str,
+) -> JsonResponse:
     return JsonResponse(
         {
             "error": {
                 "code": code,
                 "message": message,
                 "accessible_message": accessible_message,
-                "details": None,
+                "accessible_message_en": accessible_message,
+                "accessible_message_ur": accessible_message_ur,
+                "details": {
+                    "accessible_message_en": accessible_message,
+                    "accessible_message_ur": accessible_message_ur,
+                },
                 "request_id": getattr(request, "request_id", None),
             },
         },
@@ -63,6 +75,8 @@ def _both_votes_already_cast_response(request: HttpRequest, session: VoterSessio
                 "code": "BOTH_VOTES_ALREADY_CAST",
                 "message": "Both NA and PA votes have already been cast for this election.",
                 "accessible_message": en_msg,
+                "accessible_message_en": en_msg,
+                "accessible_message_ur": ur_msg,
                 "details": {
                     "accessible_message_en": en_msg,
                     "accessible_message_ur": ur_msg,
@@ -95,6 +109,9 @@ class TimedVoterSessionMiddleware:
                 code="VOTER_SESSION_REQUIRED",
                 message="An active biometric voter session is required.",
                 accessible_message="Please scan your fingerprint on the pre-voting screen to enter the booth.",
+                accessible_message_ur=(
+                    "ووٹنگ بوتھ میں داخل ہونے کے لیے براہ کرم پہلے اسکرین پر اپنا فنگر پرنٹ اسکین کریں۔"
+                ),
             )
 
         session = (
@@ -114,6 +131,7 @@ class TimedVoterSessionMiddleware:
                 code="VOTER_SESSION_INVALID",
                 message="Unrecognized voter session token.",
                 accessible_message="Your voting session is invalid. Please scan your fingerprint again.",
+                accessible_message_ur="آپ کا ووٹنگ سیشن درست نہیں ہے۔ براہ کرم اپنا فنگر پرنٹ دوبارہ اسکین کریں۔",
             )
 
         if session.is_revoked:
@@ -122,6 +140,7 @@ class TimedVoterSessionMiddleware:
                 code="VOTER_SESSION_EXPIRED",
                 message="Your voting session has been closed or revoked.",
                 accessible_message="Your voting session has ended. Please authenticate again if needed.",
+                accessible_message_ur="آپ کا ووٹنگ سیشن ختم ہو چکا ہے۔ ضرورت ہو تو براہ کرم دوبارہ تصدیق کروائیں۔",
             )
 
         if session.is_expired:
@@ -132,6 +151,9 @@ class TimedVoterSessionMiddleware:
                 message="Your voting session exceeded the maximum allowed duration.",
                 accessible_message=(
                     "Your voting time limit has expired for security. Please scan your fingerprint again."
+                ),
+                accessible_message_ur=(
+                    "حفاظت کی خاطر آپ کے ووٹنگ سیشن کا وقت ختم ہو گیا ہے۔ براہ کرم اپنا فنگر پرنٹ دوبارہ اسکین کریں۔"
                 ),
             )
 
@@ -144,6 +166,10 @@ class TimedVoterSessionMiddleware:
                 accessible_message=(
                     "Your voting session timed out due to inactivity. Please scan your fingerprint again."
                 ),
+                accessible_message_ur=(
+                    "کچھ دیر غیر فعال رہنے کی وجہ سے آپ کا ووٹنگ سیشن ختم ہو گیا ہے۔ "
+                    "براہ کرم اپنا فنگر پرنٹ دوبارہ اسکین کریں۔"
+                ),
             )
 
         if not session.voter.citizen.is_eligible_for_mvp_voting:
@@ -153,6 +179,7 @@ class TimedVoterSessionMiddleware:
                 code="VOTER_SESSION_EXPIRED",
                 message="Voter eligibility changed; active session terminated.",
                 accessible_message="Your voting session has been terminated due to an eligibility update.",
+                accessible_message_ur="اہلیت کے ریکارڈ میں تبدیلی کی وجہ سے آپ کا ووٹنگ سیشن بند کر دیا گیا ہے۔",
             )
 
         if session.voter.election.status != ElectionStatus.OPEN:
@@ -162,6 +189,7 @@ class TimedVoterSessionMiddleware:
                 code="VOTER_SESSION_EXPIRED",
                 message="The election is no longer open for voting.",
                 accessible_message="Voting has closed for this election.",
+                accessible_message_ur="اس الیکشن کے لیے ووٹنگ بند ہو چکی ہے۔",
             )
 
         both_cast_resp = _both_votes_already_cast_response(request, session)

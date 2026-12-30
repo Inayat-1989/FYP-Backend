@@ -72,6 +72,8 @@ __pycache__/
 # Django local database & media
 db.sqlite3
 media/
+private_imports/
+scripts/auto_election_data/
 
 # Environment variables / Secrets
 .env

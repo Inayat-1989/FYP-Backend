@@ -1,10 +1,14 @@
 import asyncio
+import contextlib
 import hashlib
 import logging
+import re
+import socket
 import threading
 import time
 from pathlib import Path
 
+import aiohttp
 import edge_tts
 from django.conf import settings
 from django.http import HttpResponse
@@ -26,7 +30,7 @@ from audit.services import record_audit_event
 from core.enums import AdminRole, AuthMethod
 from core.exceptions import DomainError
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
-from core.throttling import VoterAuthThrottle
+from core.throttling import VoterAuthThrottle, VoterTtsThrottle
 from elections.selectors import get_active_open_election
 from governance.models import ApprovalRequestType
 from governance.serializers import (
@@ -48,6 +52,7 @@ from voters.selectors import (
     get_voters_summary,
 )
 from voters.serializers import (
+    BiometricCredentialRevokeRequestSerializer,
     BiometricCredentialSerializer,
     BiometricRegisterOptionsRequestSerializer,
     BiometricRegisterOptionsResponseSerializer,
@@ -84,25 +89,80 @@ DEFAULT_TTS_VOICES = {
     "ur": "ur-PK-UzmaNeural",
     "en": "en-GB-SoniaNeural",
 }
+TTS_ATTEMPT_TIMEOUT_SECONDS = 15.0
+TTS_RETRY_DELAYS = (0.0, 0.25, 0.6)
+TTS_HEDGE_DELAY_SECONDS = 1.2
+TTS_MAX_SINGLE_CHUNK_CHARS = 200
+_TTS_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?۔؟])\s+")
 
 # Limit concurrent upstream Edge TTS connections and deduplicate identical in-flight clips
 # so we NEVER hammer the endpoint or fall back to a second/third voice.
-_EDGE_TTS_SEMAPHORE = threading.Semaphore(2)
+_EDGE_TTS_SEMAPHORE = threading.Semaphore(4)
 _TTS_LOCK_GUARD = threading.Lock()
+_TTS_PRUNE_LOCK = threading.Lock()
 _TTS_DIGEST_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _resolve_tts_voice(lang: str) -> str:
+    return getattr(
+        settings,
+        "TTS_URDU_VOICE" if lang == "ur" else "TTS_ENGLISH_VOICE",
+        DEFAULT_TTS_VOICES.get(lang, "ur-PK-UzmaNeural"),
+    )
 
 
 def _get_tts_digest_lock(digest_key: str) -> threading.Lock:
     with _TTS_LOCK_GUARD:
         lock = _TTS_DIGEST_LOCKS.get(digest_key)
         if lock is None:
+            max_locks = max(int(getattr(settings, "TTS_CACHE_MAX_FILES", 500)) * 2, 100)
+            if len(_TTS_DIGEST_LOCKS) >= max_locks:
+                stale_keys = [k for k, v in _TTS_DIGEST_LOCKS.items() if not v.locked()]
+                for stale_key in stale_keys[: max(len(stale_keys) // 2, 1)]:
+                    _TTS_DIGEST_LOCKS.pop(stale_key, None)
             lock = threading.Lock()
             _TTS_DIGEST_LOCKS[digest_key] = lock
         return lock
 
 
-async def _synthesize_edge_tts_bytes(*, text: str, voice: str, rate: str) -> bytes:
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+def _prune_tts_cache_if_needed(cache_dir: Path) -> None:
+    """Keep at most TTS_CACHE_MAX_FILES newest .mp3 files by mtime so disk cache stays bounded."""
+    max_files = int(getattr(settings, "TTS_CACHE_MAX_FILES", 500))
+    if max_files <= 0:
+        return
+    with _TTS_PRUNE_LOCK:
+        mp3_files = list(cache_dir.glob("*.mp3"))
+        if len(mp3_files) <= max_files:
+            return
+        entries: list[tuple[float, Path]] = []
+        for path in mp3_files:
+            with contextlib.suppress(OSError):
+                entries.append((path.stat().st_mtime, path))
+        if len(entries) <= max_files:
+            return
+        entries.sort(key=lambda item: item[0])
+        excess = len(entries) - max_files
+        for _, old_path in entries[:excess]:
+            with contextlib.suppress(OSError):
+                old_path.unlink(missing_ok=True)
+
+
+async def _synthesize_edge_tts_single(
+    *,
+    text: str,
+    voice: str,
+    rate: str,
+    connector: aiohttp.TCPConnector,
+) -> bytes:
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=voice,
+        rate=rate,
+        connector=connector,
+        connect_timeout=5,
+        receive_timeout=10,
+        max_retries=0,
+    )
     chunks = [
         chunk["data"]
         async for chunk in communicate.stream()
@@ -114,14 +174,95 @@ async def _synthesize_edge_tts_bytes(*, text: str, voice: str, rate: str) -> byt
     return audio_bytes
 
 
+def _split_tts_sentences(text: str, max_chars: int = TTS_MAX_SINGLE_CHUNK_CHARS) -> list[str]:
+    """Split long multi-sentence text into <=max_chars chunks so Edge TTS avoids 1006 drops on long Urdu."""
+    cleaned = text.strip()
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+    sentences = [s.strip() for s in _TTS_SENTENCE_SPLIT_RE.split(cleaned) if s.strip()]
+    if len(sentences) <= 1:
+        return [cleaned]
+    chunks: list[str] = []
+    buf = ""
+    for sentence in sentences:
+        candidate = f"{buf} {sentence}".strip() if buf else sentence
+        if buf and len(candidate) > max_chars:
+            chunks.append(buf)
+            buf = sentence
+        else:
+            buf = candidate
+    if buf:
+        chunks.append(buf)
+    return chunks
+
+
+async def _synthesize_edge_tts_hedged_chunk(
+    *,
+    text: str,
+    voice: str,
+    rate: str,
+    connector: aiohttp.TCPConnector,
+) -> bytes:
+    created_tasks: list[asyncio.Task[bytes]] = []
+    try:
+        primary = asyncio.create_task(
+            _synthesize_edge_tts_single(text=text, voice=voice, rate=rate, connector=connector),
+        )
+        created_tasks.append(primary)
+        done, _ = await asyncio.wait({primary}, timeout=TTS_HEDGE_DELAY_SECONDS)
+        if done:
+            exc = primary.exception()
+            if exc is None:
+                return primary.result()
+            return await _synthesize_edge_tts_single(text=text, voice=voice, rate=rate, connector=connector)
+
+        backup = asyncio.create_task(
+            _synthesize_edge_tts_single(text=text, voice=voice, rate=rate, connector=connector),
+        )
+        created_tasks.append(backup)
+        pending: set[asyncio.Task[bytes]] = {primary, backup}
+        last_exc: BaseException | None = None
+        while pending:
+            completed, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for task in completed:
+                exc = task.exception()
+                if exc is None:
+                    return task.result()
+                last_exc = exc
+        if isinstance(last_exc, Exception):
+            raise last_exc
+        raise RuntimeError("Edge neural TTS hedged synthesis failed.")
+    finally:
+        for task in created_tasks:
+            if not task.done():
+                task.cancel()
+        if created_tasks:
+            await asyncio.gather(*created_tasks, return_exceptions=True)
+
+
+async def _synthesize_edge_tts_bytes(*, text: str, voice: str, rate: str) -> bytes:
+    """Synthesize via IPv4-only Edge TTS with sentence chunking and staggered 2-way hedging."""
+    connector = aiohttp.TCPConnector(family=socket.AF_INET, limit=6)
+    try:
+        chunks = _split_tts_sentences(text)
+        parts = [
+            await _synthesize_edge_tts_hedged_chunk(
+                text=chunk,
+                voice=voice,
+                rate=rate,
+                connector=connector,
+            )
+            for chunk in chunks
+        ]
+        return b"".join(parts)
+    finally:
+        await connector.close()
+
+
 def synthesize_or_load_tts_mp3(*, text: str, lang: str) -> bytes:
     """Return disk-cached MP3 bytes locked strictly to ONE unique neural voice per language."""
     cleaned = text.strip()
-    voice = getattr(
-        settings,
-        "TTS_URDU_VOICE" if lang == "ur" else "TTS_ENGLISH_VOICE",
-        DEFAULT_TTS_VOICES.get(lang, "ur-PK-UzmaNeural"),
-    )
+    voice = _resolve_tts_voice(lang)
     rate = "+0%"
 
     cache_dir = Path(settings.MEDIA_ROOT) / "tts_cache"
@@ -140,8 +281,7 @@ def synthesize_or_load_tts_mp3(*, text: str, lang: str) -> bytes:
 
         audio_bytes: bytes | None = None
         last_exc: Exception | None = None
-        retry_delays = (0.0, 0.25, 0.65)
-        for attempt, delay in enumerate(retry_delays, start=1):
+        for attempt, delay in enumerate(TTS_RETRY_DELAYS, start=1):
             if delay > 0:
                 time.sleep(delay)
             try:
@@ -149,30 +289,37 @@ def synthesize_or_load_tts_mp3(*, text: str, lang: str) -> bytes:
                     audio_bytes = asyncio.run(
                         asyncio.wait_for(
                             _synthesize_edge_tts_bytes(text=cleaned, voice=voice, rate=rate),
-                            timeout=12.0,
+                            timeout=TTS_ATTEMPT_TIMEOUT_SECONDS,
                         ),
                     )
                 break
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
                 logger.warning(
-                    "Single-voice neural TTS attempt %d/%d failed for %s: %s",
+                    "Single-voice neural TTS attempt %d/%d failed for %s: %s: %s",
                     attempt,
-                    len(retry_delays),
+                    len(TTS_RETRY_DELAYS),
                     voice,
+                    type(exc).__name__,
                     exc,
                 )
 
         if audio_bytes is None:
             raise DomainError(
-                detail=f"Voice synthesis temporarily unavailable for {voice}: {last_exc}",
+                detail=f"Voice synthesis temporarily unavailable for {voice}: {type(last_exc).__name__}: {last_exc}",
                 code="TTS_SYNTHESIS_UNAVAILABLE",
+                accessible_message="Voice audio is temporarily busy. Please try again in a moment.",
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                details={
+                    "accessible_message_en": "Voice audio is temporarily busy. Please try again in a moment.",
+                    "accessible_message_ur": "آواز کا نظام عارضی طور پر مصروف ہے۔ براہ کرم لمحے بعد دوبارہ کوشش کریں۔",
+                },
             ) from last_exc
 
         tmp_file = cache_file.with_suffix(".tmp")
         tmp_file.write_bytes(audio_bytes)
         tmp_file.replace(cache_file)
+        _prune_tts_cache_if_needed(cache_dir)
         return audio_bytes
 
 
@@ -229,6 +376,7 @@ class VoterTtsAudioView(APIView):
 
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
+    throttle_classes = [VoterTtsThrottle]
 
     @extend_schema(
         tags=["Voter Biometric Auth"],
@@ -239,12 +387,15 @@ class VoterTtsAudioView(APIView):
     def post(self, request: Request) -> HttpResponse:
         serializer = VoterTtsRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        lang = serializer.validated_data["lang"]
+        voice = _resolve_tts_voice(lang)
         audio_bytes = synthesize_or_load_tts_mp3(
             text=serializer.validated_data["text"],
-            lang=serializer.validated_data["lang"],
+            lang=lang,
         )
         response = HttpResponse(audio_bytes, content_type="audio/mpeg")
         response["Cache-Control"] = "public, max-age=86400"
+        response["X-TTS-Voice"] = voice
         return response
 
 
@@ -630,21 +781,26 @@ class BiometricCredentialViewSet(NonDeletableViewSetMixin, viewsets.ReadOnlyMode
     @extend_schema(
         tags=["NADRA Citizens & Voters"],
         summary="Revoke a compromised or replaced biometric credential",
-        request=None,
+        request=BiometricCredentialRevokeRequestSerializer,
         responses={200: BiometricCredentialSerializer},
     )
     @action(detail=True, methods=["post"], url_path="revoke", permission_classes=[IsElectionManagerOrAbove])
     def revoke(self, request: Request, pk=None) -> Response:
         credential = self.get_object()
-        credential.revoke()
+        serializer = BiometricCredentialRevokeRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        reason = (serializer.validated_data.get("reason") or "").strip()
+        credential.revoke(actor=request.user, reason=reason)
+        audit_reason = reason or f"Revoked biometric credential for '{credential.citizen.full_name}'."
         record_audit_event(
             action="BIOMETRIC_CREDENTIAL_REVOKED",
             resource_type="BiometricCredential",
             resource_id=str(credential.id),
             actor=request.user,
-            reason=f"Revoked biometric credential for '{credential.citizen.full_name}'.",
+            reason=audit_reason,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
+            metadata={"revocation_reason": reason} if reason else None,
         )
         return Response(BiometricCredentialSerializer(credential).data, status=status.HTTP_200_OK)
 

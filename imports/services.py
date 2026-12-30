@@ -16,8 +16,14 @@ from audit.services import record_audit_event
 from candidates.models import Candidate, ElectionCandidate, ElectoralSymbol, PoliticalParty
 from candidates.services import build_bilingual_candidate_tts
 from constituencies.models import BlockCode, Constituency, ElectionBlockMapping, ElectionConstituency
-from core.enums import AssemblyType, CivilStatus
-from core.exceptions import DomainError, ElectionFrozenError, PreconditionFailedError
+from core.enums import AssemblyType, CivilStatus, ElectionStatus
+from core.exceptions import (
+    ConflictError,
+    DomainError,
+    ElectionFrozenError,
+    PreconditionFailedError,
+    ResourceNotFoundError,
+)
 from core.validators import compute_cnic_lookup_hash, normalize_cnic, validate_csv_file_extension
 from elections.models import Election
 from imports.models import DataImport, DataImportStatus, DataImportType, ImportRowError, ImportStagingRow
@@ -106,16 +112,65 @@ def _check_formula_injection(row: dict[str, Any]) -> list[tuple[str, str]]:
     return flagged
 
 
+def _get_private_imports_root() -> Path:
+    return Path(getattr(settings, "PRIVATE_IMPORTS_ROOT", Path(settings.BASE_DIR) / "private_imports"))
+
+
+def _safe_resolve_under_root(root: Path, rel_path: str) -> Path:
+    cleaned = (rel_path or "").strip()
+    if not cleaned:
+        raise ResourceNotFoundError(
+            detail="Stored CSV file path is empty.",
+            code="IMPORT_FILE_NOT_FOUND",
+            accessible_message="The retained CSV file path is missing.",
+        )
+    rel = Path(cleaned)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise DomainError(
+            detail="Invalid stored CSV file path (path traversal rejected).",
+            code="INVALID_IMPORT_FILE_PATH",
+            accessible_message="Invalid CSV file path.",
+        )
+    resolved_root = root.resolve()
+    candidate = (resolved_root / rel).resolve()
+    if not candidate.is_relative_to(resolved_root):
+        raise DomainError(
+            detail="Invalid stored CSV file path (escapes storage root).",
+            code="INVALID_IMPORT_FILE_PATH",
+            accessible_message="Invalid CSV file path.",
+        )
+    return candidate
+
+
+def resolve_stored_import_path(data_import: DataImport) -> Path:
+    """Resolve retained CSV path from PRIVATE_IMPORTS_ROOT (with legacy MEDIA_ROOT fallback, blocking traversal)."""
+    rel_path = data_import.stored_file_path
+    private_candidate = _safe_resolve_under_root(_get_private_imports_root(), rel_path)
+    if private_candidate.is_file():
+        return private_candidate
+
+    legacy_media_candidate = _safe_resolve_under_root(Path(settings.MEDIA_ROOT), rel_path)
+    if legacy_media_candidate.is_file():
+        return legacy_media_candidate
+
+    raise ResourceNotFoundError(
+        detail=f"Retained CSV file for import '{data_import.id}' was not found on disk.",
+        code="IMPORT_FILE_NOT_FOUND",
+        accessible_message="The retained CSV file could not be found on the server.",
+    )
+
+
 def _persist_csv_permanently(*, import_type: str, original_filename: str, raw_bytes: bytes) -> tuple[str, str]:
-    """Save raw CSV permanently under MEDIA_ROOT/imports/ and return (relative_path, sha256)."""
+    """Save raw CSV permanently under PRIVATE_IMPORTS_ROOT/imports/ and return (relative_path, sha256)."""
     sha256 = hashlib.sha256(raw_bytes).hexdigest()
     safe_name = SAFE_FILENAME_RE.sub("_", Path(original_filename).name)[:100] or "upload.csv"
     rel_dir = Path("imports") / import_type.lower()
-    abs_dir = Path(settings.MEDIA_ROOT) / rel_dir
+    private_root = _get_private_imports_root()
+    abs_dir = private_root / rel_dir
     abs_dir.mkdir(parents=True, exist_ok=True)
     stored_name = f"{uuid.uuid4().hex[:12]}_{safe_name}"
     rel_path = (rel_dir / stored_name).as_posix()
-    (Path(settings.MEDIA_ROOT) / rel_path).write_bytes(raw_bytes)
+    (private_root / rel_path).write_bytes(raw_bytes)
     return rel_path, sha256
 
 
@@ -585,7 +640,7 @@ def _fail_import(data_import: DataImport, *, field: str, code: str, message: str
 
 def validate_data_import(data_import: DataImport) -> DataImport:
     """Parse stored CSV file, validate headers & rows into ImportStagingRow + ImportRowError."""
-    abs_path = Path(settings.MEDIA_ROOT) / data_import.stored_file_path
+    abs_path = resolve_stored_import_path(data_import)
     try:
         text = abs_path.read_bytes().decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -686,12 +741,102 @@ def validate_data_import(data_import: DataImport) -> DataImport:
     return data_import
 
 
+def _get_sealed_election_codes_for_block(block_code_id: Any) -> list[str]:
+    """Return election codes of any active SCHEDULED or OPEN elections mapped to this block code."""
+    return sorted(
+        ElectionBlockMapping.objects.filter(
+            block_code_id=block_code_id,
+            election__is_deleted=False,
+            election__status__in=[ElectionStatus.SCHEDULED, ElectionStatus.OPEN],
+        )
+        .values_list("election__code", flat=True)
+        .distinct(),
+    )
+
+
+def _assert_new_nadra_citizen_allowed_in_block(*, target_block_id: Any, payload: dict[str, Any]) -> None:
+    sealed_codes = _get_sealed_election_codes_for_block(target_block_id)
+    if sealed_codes and payload["is_disabled"] and not payload["is_deceased"]:
+        codes_str = ", ".join(sealed_codes[:5])
+        en_msg = (
+            f"Cannot add a new eligible disabled citizen into a sealed election block ({codes_str}). "
+            "The eligible voter snapshot is frozen until the election closes."
+        )
+        ur_msg = (
+            f"مقفل الیکشن بلاک ({codes_str}) میں نیا اہل معذور شہری شامل نہیں کیا جا سکتا۔ "
+            "الیکشن بند ہونے تک اہل ووٹرز کا ریکارڈ منجمد ہے۔"
+        )
+        raise ConflictError(
+            detail=(
+                f"Block is mapped to sealed/open election(s) [{codes_str}]; "
+                "cannot add a new eligible disabled citizen via NADRA CSV promotion."
+            ),
+            code="ELECTION_SEALED_BLOCK_FROZEN",
+            accessible_message=en_msg,
+            details={
+                "sealed_elections": sealed_codes,
+                "accessible_message_en": en_msg,
+                "accessible_message_ur": ur_msg,
+            },
+        )
+
+
+def _assert_existing_nadra_citizen_mutation_allowed(
+    *,
+    existing: NadraCitizen,
+    payload: dict[str, Any],
+) -> None:
+    target_block_id = payload["block_code_id"]
+    current_sealed = _get_sealed_election_codes_for_block(existing.block_code_id)
+    block_changed = str(existing.block_code_id) != str(target_block_id)
+    target_sealed = _get_sealed_election_codes_for_block(target_block_id) if block_changed else current_sealed
+    sealed_codes = sorted(set(current_sealed) | set(target_sealed))
+    if not sealed_codes:
+        return
+
+    flipping_disabled_true = not existing.is_disabled and payload["is_disabled"]
+    reviving_deceased = existing.is_deceased and not payload["is_deceased"]
+    reactivating_suspended = (
+        existing.civil_status != CivilStatus.ACTIVE
+        and payload["civil_status"] == CivilStatus.ACTIVE
+        and payload["is_disabled"]
+        and not payload["is_deceased"]
+    )
+    if block_changed or flipping_disabled_true or reviving_deceased or reactivating_suspended:
+        codes_str = ", ".join(sealed_codes[:5])
+        en_msg = (
+            f"Cannot modify citizen eligibility or block assignment in sealed election(s) ({codes_str}). "
+            "Only marking an existing citizen deceased or suspended is permitted while polls are sealed or open."
+        )
+        ur_msg = (
+            f"مقفل یا جاری الیکشن ({codes_str}) کے دوران شہری کی اہلیت یا بلاک کوڈ تبدیل نہیں کیا جا سکتا۔ "
+            "اس دوران صرف موجودہ شہری کو وفات شدہ یا معطل قرار دینے کی اجازت ہے۔"
+        )
+        raise ConflictError(
+            detail=(
+                f"Citizen '{existing.masked_cnic}' is bound to sealed/open election(s) [{codes_str}]; "
+                "changing block_code, enabling disability eligibility, or reviving a deceased/suspended "
+                "citizen during a sealed election is forbidden to preserve 4-way voter conservation."
+            ),
+            code="ELECTION_SEALED_BLOCK_FROZEN",
+            accessible_message=en_msg,
+            details={
+                "sealed_elections": sealed_codes,
+                "accessible_message_en": en_msg,
+                "accessible_message_ur": ur_msg,
+            },
+        )
+
+
 def _promote_nadra_row(*, payload: dict[str, Any], actor: AdministrativeUser) -> None:
     existing = NadraCitizen.objects.filter(cnic_lookup_hash=payload["cnic_lookup_hash"]).first()
     if existing is None:
+        _assert_new_nadra_citizen_allowed_in_block(target_block_id=payload["block_code_id"], payload=payload)
         citizen = NadraCitizen.objects.create(**payload, created_by=actor, updated_by=actor)
         sync_block_serial_assignment(citizen=citizen, actor=actor)
         return
+
+    _assert_existing_nadra_citizen_mutation_allowed(existing=existing, payload=payload)
 
     for attr in (
         "full_name",
@@ -726,29 +871,31 @@ def _promote_constituency_row(locked: DataImport, p: dict[str, Any], actor: Admi
         if p.get("parent_na_code")
         else None
     )
+    const_defaults = {
+        "name": p["name"],
+        "name_ur": p["name_ur"],
+        "assembly_type": p["assembly_type"],
+        "parent_na_constituency": parent_na,
+        "province": p["province"],
+        "district": p["district"],
+        "updated_by": actor,
+    }
     const, _ = Constituency.objects.update_or_create(
         code=p["code"],
-        defaults={
-            "name": p["name"],
-            "name_ur": p["name_ur"],
-            "assembly_type": p["assembly_type"],
-            "parent_na_constituency": parent_na,
-            "province": p["province"],
-            "district": p["district"],
-            "created_by": actor,
-            "updated_by": actor,
-        },
+        defaults=const_defaults,
+        create_defaults={**const_defaults, "created_by": actor},
     )
     if locked.election is not None:
+        ec_defaults = {
+            "assembly_type": const.assembly_type,
+            "expected_eligible_voters": p["expected_eligible_voters"],
+            "updated_by": actor,
+        }
         ElectionConstituency.objects.update_or_create(
             election=locked.election,
             constituency=const,
-            defaults={
-                "assembly_type": const.assembly_type,
-                "expected_eligible_voters": p["expected_eligible_voters"],
-                "created_by": actor,
-                "updated_by": actor,
-            },
+            defaults=ec_defaults,
+            create_defaults={**ec_defaults, "created_by": actor},
         )
 
 
@@ -782,45 +929,48 @@ def _promote_block_mapping_row(
             detail=f"Row {row.row_number}: NA or PA constituency not assigned to election.",
             code="MISSING_ELECTION_CONSTITUENCY",
         )
+    mapping_defaults = {
+        "na_election_constituency": ec_na,
+        "pa_election_constituency": ec_pa,
+        "na_voter_count": p["na_voter_count"],
+        "pa_voter_count": p["pa_voter_count"],
+        "updated_by": actor,
+    }
     ElectionBlockMapping.objects.update_or_create(
         election=locked.election,
         block_code=block,
-        defaults={
-            "na_election_constituency": ec_na,
-            "pa_election_constituency": ec_pa,
-            "na_voter_count": p["na_voter_count"],
-            "pa_voter_count": p["pa_voter_count"],
-            "created_by": actor,
-            "updated_by": actor,
-        },
+        defaults=mapping_defaults,
+        create_defaults={**mapping_defaults, "created_by": actor},
     )
 
 
 def _promote_party_row(p: dict[str, Any], actor: AdministrativeUser) -> None:
+    party_defaults = {
+        "name": p["name"],
+        "name_ur": p["name_ur"],
+        "short_name": p["short_name"],
+        "updated_by": actor,
+    }
     party, _ = PoliticalParty.objects.update_or_create(
         code=p["code"],
-        defaults={
-            "name": p["name"],
-            "name_ur": p["name_ur"],
-            "short_name": p["short_name"],
-            "created_by": actor,
-            "updated_by": actor,
-        },
+        defaults=party_defaults,
+        create_defaults={**party_defaults, "created_by": actor},
     )
     if p.get("symbol_code"):
         sym_name = p.get("symbol_name") or p["symbol_code"].title()
+        symbol_defaults = {
+            "name": sym_name,
+            "name_ur": p.get("symbol_name_ur", ""),
+            "party": party,
+            "tts_label": sym_name,
+            "tts_label_ur": p.get("symbol_name_ur", ""),
+            "accessible_description": f"Electoral symbol {sym_name} for {party.name}.",
+            "updated_by": actor,
+        }
         ElectoralSymbol.objects.update_or_create(
             code=p["symbol_code"],
-            defaults={
-                "name": sym_name,
-                "name_ur": p.get("symbol_name_ur", ""),
-                "party": party,
-                "tts_label": sym_name,
-                "tts_label_ur": p.get("symbol_name_ur", ""),
-                "accessible_description": f"Electoral symbol {sym_name} for {party.name}.",
-                "created_by": actor,
-                "updated_by": actor,
-            },
+            defaults=symbol_defaults,
+            create_defaults={**symbol_defaults, "created_by": actor},
         )
 
 
@@ -853,41 +1003,45 @@ def _promote_candidate_row(locked: DataImport, p: dict[str, Any], actor: Adminis
         party=party,
         symbol=symbol,
     )
+    ec_candidate_defaults = {
+        "election": locked.election,
+        "candidate": cand,
+        "party": party,
+        "symbol": symbol,
+        **tts,
+        "updated_by": actor,
+    }
     ElectionCandidate.objects.update_or_create(
         election_constituency=ec,
         ballot_position=p["ballot_position"],
-        defaults={
-            "election": locked.election,
-            "candidate": cand,
-            "party": party,
-            "symbol": symbol,
-            **tts,
-            "created_by": actor,
-            "updated_by": actor,
-        },
+        defaults=ec_candidate_defaults,
+        create_defaults={**ec_candidate_defaults, "created_by": actor},
     )
 
 
 def _promote_polling_station_row(locked: DataImport, p: dict[str, Any], actor: AdministrativeUser) -> None:
+    ps_defaults = {
+        "name": p["name"],
+        "name_ur": p["name_ur"],
+        "province": p["province"],
+        "city": p["city"],
+        "address": p["address"],
+        "is_accessible_venue": p.get("is_accessible_venue", True),
+        "updated_by": actor,
+    }
     ps, _ = PollingStation.objects.update_or_create(
         code=p["code"],
-        defaults={
-            "name": p["name"],
-            "name_ur": p["name_ur"],
-            "province": p["province"],
-            "city": p["city"],
-            "address": p["address"],
-            "is_accessible_venue": p.get("is_accessible_venue", True),
-            "created_by": actor,
-            "updated_by": actor,
-        },
+        defaults=ps_defaults,
+        create_defaults={**ps_defaults, "created_by": actor},
     )
     if locked.election is None:
         return
+    eps_defaults = {"booth_count": p["booth_count"], "updated_by": actor}
     eps, _ = ElectionPollingStation.objects.update_or_create(
         election=locked.election,
         polling_station=ps,
-        defaults={"booth_count": p["booth_count"], "created_by": actor, "updated_by": actor},
+        defaults=eps_defaults,
+        create_defaults={**eps_defaults, "created_by": actor},
     )
     if p.get("constituency_code"):
         ec = ElectionConstituency.objects.filter(

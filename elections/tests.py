@@ -274,7 +274,7 @@ def test_single_open_election_db_constraint_and_lifecycle_transitions():
 @pytest.mark.django_db
 @override_settings(MIN_ELECTION_LEAD_HOURS=24)
 def test_configurable_lead_time_immutability_and_viewer_rbac():
-    manager = _make_admin("lead_mgr", AdminRole.ELECTION_MANAGER)
+    manager = _make_admin("lead_mgr", AdminRole.SUPER_ADMIN)
     viewer = _make_admin("lead_viewer", AdminRole.VIEWER)
 
     mgr_client = APIClient()

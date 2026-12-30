@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from core.enums import AdminRole
 from elections.models import Election
 from imports.models import DataImport, DataImportType, ImportRowError, ImportStagingRow
 
@@ -7,6 +8,7 @@ from imports.models import DataImport, DataImportType, ImportRowError, ImportSta
 class DataImportSerializer(serializers.ModelSerializer):
     election_code = serializers.CharField(source="election.code", read_only=True, default=None)
     created_by_username = serializers.CharField(source="created_by.username", read_only=True, default=None)
+    stored_file_path = serializers.SerializerMethodField()
 
     class Meta:
         model = DataImport
@@ -32,6 +34,13 @@ class DataImportSerializer(serializers.ModelSerializer):
             "created_by_username",
         ]
         read_only_fields = fields
+
+    def get_stored_file_path(self, obj: DataImport) -> str:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if getattr(user, "role", None) in {AdminRole.SUPER_ADMIN, AdminRole.CREATOR_SUPERUSER}:
+            return obj.stored_file_path
+        return "***RESTRICTED***"
 
 
 class ImportRowErrorSerializer(serializers.ModelSerializer):

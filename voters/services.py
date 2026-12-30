@@ -137,7 +137,7 @@ def sync_block_serial_assignment(
             },
         )
 
-    existing_for_citizen = BlockSerialAssignment.objects.select_for_update().filter(citizen=citizen).first()
+    existing_for_citizen = BlockSerialAssignment.all_objects.select_for_update().filter(citizen=citizen).first()
     try:
         if existing_for_citizen is None:
             assignment = BlockSerialAssignment.objects.create(
@@ -148,14 +148,33 @@ def sync_block_serial_assignment(
                 updated_by=actor,
             )
         else:
-            if (
+            needs_update = (
                 existing_for_citizen.block_code_id != citizen.block_code_id
                 or existing_for_citizen.serial_number != citizen.serial_number
-            ):
+                or existing_for_citizen.is_deleted
+            )
+            if needs_update:
                 existing_for_citizen.block_code = citizen.block_code
                 existing_for_citizen.serial_number = citizen.serial_number
+                existing_for_citizen.is_deleted = False
+                existing_for_citizen.deleted_at = None
+                existing_for_citizen.deleted_by = None
+                existing_for_citizen.deletion_reason = ""
                 existing_for_citizen.updated_by = actor
-                existing_for_citizen.save(update_fields=["block_code", "serial_number", "updated_by", "updated_at"])
+                existing_for_citizen.version = (existing_for_citizen.version or 1) + 1
+                existing_for_citizen.save(
+                    update_fields=[
+                        "block_code",
+                        "serial_number",
+                        "is_deleted",
+                        "deleted_at",
+                        "deleted_by",
+                        "deletion_reason",
+                        "updated_by",
+                        "version",
+                        "updated_at",
+                    ],
+                )
             assignment = existing_for_citizen
     except IntegrityError as exc:
         block_label = citizen.block_code.code
@@ -302,13 +321,16 @@ def materialize_election_voter(
         .first()
     )
     if block_mapping is None:
+        en_msg = "Your residential block is not mapped in this election. Please ask a polling officer for assistance."
+        ur_msg = "آپ کا رہائشی بلاک اس الیکشن کے حلقوں سے منسلک نہیں ہے۔ براہ کرم پولنگ افسر سے مدد لیں۔"
         raise PreconditionFailedError(
             detail=(
                 f"Block code '{citizen.block_code.code}' is not mapped to NA/PA constituencies "
                 f"in election '{election.code}'."
             ),
             code="BLOCK_NOT_MAPPED_IN_ELECTION",
-            accessible_message="Your residential block is not mapped in this election. Please ask an official.",
+            accessible_message=en_msg,
+            details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
         )
 
     with transaction.atomic():
@@ -324,9 +346,13 @@ def materialize_election_voter(
             },
         )
         if voter.voter_status != VoterStatus.ELIGIBLE:
+            en_msg = "Your voter record is currently suspended for this election. Please contact a polling officer."
+            ur_msg = "اس الیکشن کے لیے آپ کا ووٹر ریکارڈ فی الحال معطل ہے۔ براہ کرم پولنگ افسر سے رابطہ کریں۔"
             raise VoterIneligibleError(
                 detail="This voter record is suspended for the active election.",
                 code="VOTER_SUSPENDED",
+                accessible_message=en_msg,
+                details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
             )
 
         na_range = resolve_polling_station_for_serial(
@@ -341,20 +367,21 @@ def materialize_election_voter(
             assembly_type=AssemblyType.PROVINCIAL,
             serial_number=citizen.serial_number,
         )
+        assignment_defaults = {
+            "na_serial_range": na_range,
+            "pa_serial_range": pa_range,
+            "na_polling_station": (
+                na_range.polling_station_constituency.election_polling_station if na_range else None
+            ),
+            "pa_polling_station": (
+                pa_range.polling_station_constituency.election_polling_station if pa_range else None
+            ),
+            "updated_by": actor,
+        }
         VoterPollingAssignment.objects.update_or_create(
             voter=voter,
-            defaults={
-                "na_serial_range": na_range,
-                "pa_serial_range": pa_range,
-                "na_polling_station": (
-                    na_range.polling_station_constituency.election_polling_station if na_range else None
-                ),
-                "pa_polling_station": (
-                    pa_range.polling_station_constituency.election_polling_station if pa_range else None
-                ),
-                "created_by": actor,
-                "updated_by": actor,
-            },
+            defaults=assignment_defaults,
+            create_defaults={**assignment_defaults, "created_by": actor},
         )
 
     return (
@@ -444,19 +471,31 @@ def complete_biometric_registration(
             .first()
         )
         if challenge is None or challenge.purpose != WebAuthnChallengePurpose.REGISTRATION:
+            en_msg = "The fingerprint registration request is invalid. Please start enrollment again."
+            ur_msg = "فنگر پرنٹ رجسٹریشن کی درخواست درست نہیں ہے۔ براہ کرم رجسٹریشن کا عمل دوبارہ شروع کریں۔"
             error = BiometricVerificationError(
                 detail="Invalid biometric registration challenge token.",
                 code="INVALID_WEBAUTHN_CHALLENGE",
+                accessible_message=en_msg,
+                details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
             )
         elif challenge.is_consumed or challenge.is_expired:
+            en_msg = "The fingerprint verification session has expired. Please try again."
+            ur_msg = "فنگر پرنٹ تصدیق کا وقت ختم ہو گیا ہے۔ براہ کرم دوبارہ کوشش کریں۔"
             error = BiometricVerificationError(
                 detail="Biometric registration challenge has expired or already been used.",
                 code="WEBAUTHN_CHALLENGE_EXPIRED",
+                accessible_message=en_msg,
+                details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
             )
         elif challenge.citizen is None:
+            en_msg = "The fingerprint registration request is invalid. Please start enrollment again."
+            ur_msg = "فنگر پرنٹ رجسٹریشن کی درخواست درست نہیں ہے۔ براہ کرم رجسٹریشن کا عمل دوبارہ شروع کریں۔"
             error = BiometricVerificationError(
                 detail="Registration challenge is missing its citizen binding.",
                 code="INVALID_WEBAUTHN_CHALLENGE",
+                accessible_message=en_msg,
+                details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
             )
         else:
             verified = verify_biometric_registration(
@@ -612,9 +651,13 @@ def _resolve_and_verify_assertion(
 ) -> tuple[BiometricCredential | None, DomainError | None]:
     provided_cred_id = (credential_payload.get("id") or credential_payload.get("credential_id") or "").strip()
     if not provided_cred_id:
+        en_msg = "Fingerprint data was not received. Please place your finger firmly on the sensor and try again."
+        ur_msg = "فنگر پرنٹ کی معلومات موصول نہیں ہوئیں۔ براہ کرم اپنی انگلی سینسر پر اچھی طرح رکھ کر دوبارہ کوشش کریں۔"
         return None, BiometricVerificationError(
             detail="Biometric assertion payload is missing credential_id.",
             code="BIOMETRIC_CREDENTIAL_REQUIRED",
+            accessible_message=en_msg,
+            details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
         )
 
     credential = (
@@ -624,15 +667,22 @@ def _resolve_and_verify_assertion(
         .first()
     )
     if credential is None:
+        en_msg = "This fingerprint is not recognized or has been revoked. Please ask the polling officer for help."
+        ur_msg = "یہ فنگر پرنٹ شناخت نہیں ہو سکا یا منسوخ کر دیا گیا ہے۔ براہ کرم پولنگ افسر سے مدد لیں۔"
         return None, BiometricVerificationError(
             detail="Unrecognized or revoked biometric credential.",
             code="BIOMETRIC_CREDENTIAL_NOT_FOUND",
+            accessible_message=en_msg,
+            details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
         )
     if challenge.citizen_id is not None and credential.citizen_id != challenge.citizen_id:
+        en_msg = "The scanned fingerprint does not match the CNIC number entered. Please try again."
+        ur_msg = "اسکین کیا گیا فنگر پرنٹ درج کردہ شناختی کارڈ نمبر سے مطابقت نہیں رکھتا۔ براہ کرم دوبارہ کوشش کریں۔"
         return None, BiometricVerificationError(
             detail="Scanned fingerprint does not match the citizen identified by CNIC.",
             code="BIOMETRIC_CITIZEN_MISMATCH",
-            accessible_message="The fingerprint scanned does not match the CNIC entered. Please try again.",
+            accessible_message=en_msg,
+            details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
         )
 
     verified = verify_biometric_authentication(
@@ -661,9 +711,13 @@ def verify_voter_auth_and_issue_session(
     """Verify WebAuthn fingerprint assertion, materialize election Voter, and issue timed VoterSession."""
     open_election = get_active_open_election()
     if open_election is None:
+        en_msg = "Voting is not currently open. Please check with a polling officer."
+        ur_msg = "اس وقت کوئی الیکشن ووٹنگ کے لیے کھلا نہیں ہے۔ براہ کرم پولنگ افسر کا انتظار کریں۔"
         raise PreconditionFailedError(
             detail="There is currently no OPEN election accepting voters.",
             code="NO_OPEN_ELECTION",
+            accessible_message=en_msg,
+            details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
         )
 
     error: DomainError | None = None
@@ -678,14 +732,22 @@ def verify_voter_auth_and_issue_session(
             .first()
         )
         if challenge is None or challenge.purpose != WebAuthnChallengePurpose.AUTHENTICATION:
+            en_msg = "The fingerprint verification request is invalid. Please start verification again."
+            ur_msg = "فنگر پرنٹ تصدیق کی درخواست درست نہیں ہے۔ براہ کرم تصدیق کا عمل دوبارہ شروع کریں۔"
             error = BiometricVerificationError(
                 detail="Invalid voter authentication challenge token.",
                 code="INVALID_WEBAUTHN_CHALLENGE",
+                accessible_message=en_msg,
+                details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
             )
         elif challenge.is_consumed or challenge.is_expired:
+            en_msg = "The fingerprint verification session has expired. Please try again."
+            ur_msg = "فنگر پرنٹ تصدیق کا وقت ختم ہو گیا ہے۔ براہ کرم دوبارہ کوشش کریں۔"
             error = BiometricVerificationError(
                 detail="Voter authentication challenge has expired or already been used.",
                 code="WEBAUTHN_CHALLENGE_EXPIRED",
+                accessible_message=en_msg,
+                details={"accessible_message_en": en_msg, "accessible_message_ur": ur_msg},
             )
         else:
             credential, err = _resolve_and_verify_assertion(

@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime
 
 from django.conf import settings
 from django.db import models
@@ -207,6 +208,11 @@ class BallotIssuance(ImmutableModel, UUIDTimeStampedModel):
 GENESIS_BALLOT_HASH = "0" * 64
 
 
+def minute_bucket_now() -> datetime:
+    """Return current UTC timestamp truncated to the minute to prevent timing correlation (ADR-024)."""
+    return timezone.now().replace(second=0, microsecond=0)
+
+
 def compute_anonymous_ballot_hash(
     *,
     previous_ballot_hash: str,
@@ -237,6 +243,8 @@ def compute_anonymous_ballot_hash(
 class AnonymousBallot(ImmutableModel, UUIDTimeStampedModel):
     """Strictly anonymous, append-only cast ballot with SHA-256 tamper-evident chain (ADR-012 / ADR-024)."""
 
+    created_at = models.DateTimeField(default=minute_bucket_now, editable=False, db_index=True)
+    updated_at = models.DateTimeField(default=minute_bucket_now, editable=False)
     election = models.ForeignKey(
         "elections.Election",
         on_delete=models.PROTECT,
@@ -282,7 +290,7 @@ class AnonymousBallot(ImmutableModel, UUIDTimeStampedModel):
         db_index=True,
         help_text="Tamper-evident SHA-256 commitment linking this ballot to the prior chain entry.",
     )
-    cast_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    cast_at = models.DateTimeField(default=minute_bucket_now, db_index=True)
 
     objects = ImmutableManager()
 
@@ -293,6 +301,18 @@ class AnonymousBallot(ImmutableModel, UUIDTimeStampedModel):
             models.Index(fields=["election", "election_candidate"]),
             models.Index(fields=["election", "election_constituency", "chain_sequence"]),
         ]
+
+    def save(self, *args, **kwargs) -> None:
+        if self._state.adding:
+            bucket = (
+                self.cast_at.replace(second=0, microsecond=0)
+                if self.cast_at is not None
+                else minute_bucket_now()
+            )
+            self.cast_at = bucket
+            self.created_at = bucket
+            self.updated_at = bucket
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return f"AnonymousBallot({self.election.code}, {self.assembly_type}, {self.receipt_code})"

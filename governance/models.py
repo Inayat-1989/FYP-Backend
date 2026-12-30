@@ -10,6 +10,7 @@ class ApprovalRequestType(models.TextChoices):
     CITIZEN_UPDATE = "CITIZEN_UPDATE", "NADRA Citizen Update"
     CITIZEN_SOFT_DELETE = "CITIZEN_SOFT_DELETE", "NADRA Citizen Soft-Delete"
     CSV_PROMOTE = "CSV_PROMOTE", "CSV Batch Promotion"
+    MASTER_CREATE = "MASTER_CREATE", "Master Record Creation"
     MASTER_UPDATE = "MASTER_UPDATE", "Master Record Update"
     MASTER_SOFT_DELETE = "MASTER_SOFT_DELETE", "Master Record Soft-Delete"
 

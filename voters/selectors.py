@@ -41,6 +41,7 @@ def get_biometric_credentials_queryset() -> QuerySet[BiometricCredential]:
         "citizen",
         "created_by",
         "updated_by",
+        "revoked_by",
     ).order_by("-created_at")
 
 

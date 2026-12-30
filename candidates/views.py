@@ -34,7 +34,9 @@ from candidates.services import (
     update_election_candidate,
 )
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
+from core.validators import normalize_cnic
 from governance.mixins import GovernedMasterMixin
+from governance.serializers import PendingApprovalAcceptedSerializer
 
 
 @extend_schema_view(
@@ -64,16 +66,24 @@ class PoliticalPartyViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, views
 
     @extend_schema(
         tags=["Candidates & Symbols"],
-        summary="Create a political party",
+        summary="Create a political party (Maker-Checker: Managers queue for SUPER_ADMIN approval)",
         request=PoliticalPartyCreateSerializer,
-        responses={201: PoliticalPartySerializer},
+        responses={201: PoliticalPartySerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = PoliticalPartyCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_create(
+            request=request,
+            validated_data=data,
+            target_label=f"{data['code']} - {data['name']}",
+        )
+        if queued is not None:
+            return queued
         party = create_political_party(
             actor=request.user,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -81,9 +91,9 @@ class PoliticalPartyViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, views
 
     @extend_schema(
         tags=["Candidates & Symbols"],
-        summary="Update a political party",
+        summary="Update a political party (Maker-Checker for Managers)",
         request=PoliticalPartyUpdateSerializer,
-        responses={200: PoliticalPartySerializer},
+        responses={200: PoliticalPartySerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         party = self.get_object()
@@ -139,16 +149,24 @@ class ElectoralSymbolViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, view
 
     @extend_schema(
         tags=["Candidates & Symbols"],
-        summary="Create an electoral symbol with bilingual TTS labels",
+        summary="Create an electoral symbol with bilingual TTS labels (Maker-Checker for Managers)",
         request=ElectoralSymbolCreateSerializer,
-        responses={201: ElectoralSymbolSerializer},
+        responses={201: ElectoralSymbolSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = ElectoralSymbolCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_create(
+            request=request,
+            validated_data=data,
+            target_label=f"{data['code']} - {data['name']}",
+        )
+        if queued is not None:
+            return queued
         symbol = create_electoral_symbol(
             actor=request.user,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -156,9 +174,9 @@ class ElectoralSymbolViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, view
 
     @extend_schema(
         tags=["Candidates & Symbols"],
-        summary="Update an electoral symbol",
+        summary="Update an electoral symbol (Maker-Checker for Managers)",
         request=ElectoralSymbolUpdateSerializer,
-        responses={200: ElectoralSymbolSerializer},
+        responses={200: ElectoralSymbolSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         symbol = self.get_object()
@@ -216,16 +234,27 @@ class CandidateViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.M
 
     @extend_schema(
         tags=["Candidates & Symbols"],
-        summary="Create a master candidate profile",
+        summary="Create a master candidate profile (Maker-Checker for Managers)",
         request=CandidateCreateSerializer,
-        responses={201: CandidateSerializer},
+        responses={201: CandidateSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = CandidateCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        raw_cnic = (data.get("cnic") or "").strip()
+        if raw_cnic:
+            normalize_cnic(raw_cnic)
+        queued = self._maybe_queue_master_create(
+            request=request,
+            validated_data=data,
+            target_label=data["full_name"],
+        )
+        if queued is not None:
+            return queued
         candidate = create_candidate(
             actor=request.user,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -233,9 +262,9 @@ class CandidateViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.M
 
     @extend_schema(
         tags=["Candidates & Symbols"],
-        summary="Update a candidate profile",
+        summary="Update a candidate profile (Maker-Checker for Managers)",
         request=CandidateUpdateSerializer,
-        responses={200: CandidateSerializer},
+        responses={200: CandidateSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         candidate = self.get_object()

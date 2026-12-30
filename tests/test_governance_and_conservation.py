@@ -167,7 +167,7 @@ def test_maker_checker_four_eyes_and_approval_triggered_seal():
     assert creator_user.role == AdminRole.CREATOR_SUPERUSER
     assert mgr_user.role == AdminRole.ELECTION_MANAGER
 
-    ctx = _build_reconciled_draft_election(mgr_client, code="SEAL-2026")
+    ctx = _build_reconciled_draft_election(super_client, code="SEAL-2026")
     block = BlockCode.objects.get(id=ctx["blk_id"])
 
     # 1. Manager proposes a new NadraCitizen -> queued as 202 Pending Approval (CNIC never stored plaintext!)
@@ -307,7 +307,7 @@ def test_four_way_conservation_hash_chain_and_pg_immutability_triggers():
     super_user, super_client = _make_admin_client(username="cons_super", role=AdminRole.SUPER_ADMIN)
     _, mgr_client = _make_admin_client(username="cons_mgr", role=AdminRole.ELECTION_MANAGER)
 
-    ctx = _build_reconciled_draft_election(mgr_client, code="CONS-2026")
+    ctx = _build_reconciled_draft_election(super_client, code="CONS-2026")
     block = BlockCode.objects.get(id=ctx["blk_id"])
     election = Election.objects.get(id=ctx["election_id"])
 
@@ -473,8 +473,8 @@ def test_four_way_conservation_hash_chain_and_pg_immutability_triggers():
     assert cert_ok.status_code == 200
     assert cert_ok.json()["status"] == ElectionStatus.CERTIFIED
 
-    # Traceable soft-delete on an UNLINKED draft election succeeds with reason, and hides it from default queryset
-    draft_id = mgr_client.post(
+    # Traceable soft-delete on an UNLINKED draft election queues via Maker-Checker for ELECTION_MANAGER (US-019 AC #2)
+    draft_q = mgr_client.post(
         "/api/v1/elections/",
         {
             "code": "DRAFT-SOFTDEL",
@@ -484,10 +484,27 @@ def test_four_way_conservation_hash_chain_and_pg_immutability_triggers():
             "scheduled_end_at": (timezone.now() + timedelta(days=3)).isoformat(),
         },
         format="json",
-    ).json()["id"]
-    sd_resp = mgr_client.post(
+    )
+    assert draft_q.status_code == 202
+    draft_create_req_id = draft_q.json()["approval_request"]["id"]
+    draft_approved = super_client.post(
+        f"/api/v1/governance/approvals/{draft_create_req_id}/approve/",
+        {"review_note": "Approved draft creation"},
+        format="json",
+    )
+    assert draft_approved.status_code == 200
+    draft_id = draft_approved.json()["executed_result"]["id"]
+
+    sd_q = mgr_client.post(
         f"/api/v1/elections/{draft_id}/soft-delete/",
         {"reason": "Duplicate draft election"},
+        format="json",
+    )
+    assert sd_q.status_code == 202
+    sd_req_id = sd_q.json()["approval_request"]["id"]
+    sd_resp = super_client.post(
+        f"/api/v1/governance/approvals/{sd_req_id}/approve/",
+        {"review_note": "Confirmed duplicate draft"},
         format="json",
     )
     assert sd_resp.status_code == 200

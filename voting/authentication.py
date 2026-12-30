@@ -15,10 +15,16 @@ class VoterSessionAuthentication(BaseAuthentication):
         raw_request = getattr(request, "_request", request)
         session = getattr(raw_request, "voter_session", None)
         if not isinstance(session, VoterSession):
+            en_msg = "Your voting session has expired. Please scan your fingerprint again."
+            ur_msg = "آپ کا ووٹنگ سیشن ختم ہو گیا ہے۔ براہ کرم اپنا فنگر پرنٹ دوبارہ اسکین کریں۔"
             raise SessionExpiredError(
                 detail="An active timed voter session is required.",
                 code="VOTER_SESSION_EXPIRED",
-                accessible_message="Your voting session has expired. Please scan your fingerprint again.",
+                accessible_message=en_msg,
+                details={
+                    "accessible_message_en": en_msg,
+                    "accessible_message_ur": ur_msg,
+                },
             )
         return (session.voter, session)
 

@@ -20,6 +20,7 @@ SECRET_KEY = env(
     default="django-insecure-change-me-in-env-before-production",
 )
 DEBUG = env("DJANGO_DEBUG")
+EXPOSE_API_DOCS = env.bool("EXPOSE_API_DOCS", default=True)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 INSTALLED_APPS = [
@@ -113,6 +114,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 MEDIA_URL = "media/"
 MEDIA_ROOT = Path(env("MEDIA_ROOT", default=str(BASE_DIR / "media")))
+PRIVATE_IMPORTS_ROOT = Path(env("PRIVATE_IMPORTS_ROOT", default=str(BASE_DIR / "private_imports")))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -154,6 +156,9 @@ REST_FRAMEWORK = {
         "admin_auth": env("THROTTLE_ADMIN_AUTH_RATE", default="30/minute"),
         "admin_otp": env("THROTTLE_ADMIN_OTP_RATE", default="20/minute"),
         "voter_auth": env("THROTTLE_VOTER_AUTH_RATE", default="30/minute"),
+        "voter_tts": env("THROTTLE_VOTER_TTS_RATE", default="240/minute"),
+        "ballot_auth": env("THROTTLE_BALLOT_AUTH_RATE", default="30/minute"),
+        "ballot_cast": env("THROTTLE_BALLOT_CAST_RATE", default="30/minute"),
         "ai_assistant": env("THROTTLE_AI_ASSISTANT_RATE", default="60/minute"),
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
@@ -239,8 +244,8 @@ BLIND_CRYPTO_ENCRYPTION_KEY = env("BLIND_CRYPTO_ENCRYPTION_KEY", default="")
 AI_BRAIN_PROVIDER = env("AI_BRAIN_PROVIDER", default="deterministic")
 AI_LLM_PROVIDER = env("AI_LLM_PROVIDER", default="none")
 AI_LLM_FALLBACK_PROVIDER = env("AI_LLM_FALLBACK_PROVIDER", default="none")
-AI_LLM_PRIMARY_TIMEOUT_SECONDS = env.float("AI_LLM_PRIMARY_TIMEOUT_SECONDS", default=12.0)
-AI_LLM_FALLBACK_TIMEOUT_SECONDS = env.float("AI_LLM_FALLBACK_TIMEOUT_SECONDS", default=15.0)
+AI_LLM_PRIMARY_TIMEOUT_SECONDS = env.float("AI_LLM_PRIMARY_TIMEOUT_SECONDS", default=8.0)
+AI_LLM_FALLBACK_TIMEOUT_SECONDS = env.float("AI_LLM_FALLBACK_TIMEOUT_SECONDS", default=7.0)
 GEMINI_API_KEY = env("GEMINI_API_KEY", default="")
 GEMINI_MODEL = env("GEMINI_MODEL", default="gemini-3.5-flash-lite")
 OPENAI_API_KEY = env("OPENAI_API_KEY", default="")
@@ -251,6 +256,7 @@ AI_STT_PROVIDER = env("AI_STT_PROVIDER", default="none")
 FASTER_WHISPER_MODEL = env("FASTER_WHISPER_MODEL", default="base")
 TTS_URDU_VOICE = env("TTS_URDU_VOICE", default="ur-PK-UzmaNeural")
 TTS_ENGLISH_VOICE = env("TTS_ENGLISH_VOICE", default="en-GB-SoniaNeural")
+TTS_CACHE_MAX_FILES = env.int("TTS_CACHE_MAX_FILES", default=1500)
 
 # WebAuthn / Biometrics (ADR-011)
 WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", default="localhost")

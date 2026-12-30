@@ -7,6 +7,7 @@ from accounts.permissions import BlockDeletePermission, ReadOnlyForViewerPermiss
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
 from elections.services import assert_election_mutable
 from governance.mixins import GovernedMasterMixin
+from governance.serializers import PendingApprovalAcceptedSerializer
 from polling.selectors import (
     get_election_polling_stations_queryset,
     get_polling_station_constituencies_queryset,
@@ -61,16 +62,24 @@ class PollingStationViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, views
 
     @extend_schema(
         tags=["Polling Stations & Serial Ranges"],
-        summary="Create a polling station",
+        summary="Create a polling station (Maker-Checker for Managers)",
         request=PollingStationCreateSerializer,
-        responses={201: PollingStationSerializer},
+        responses={201: PollingStationSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = PollingStationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_create(
+            request=request,
+            validated_data=data,
+            target_label=f"{data['code']} - {data['name']}",
+        )
+        if queued is not None:
+            return queued
         station = create_polling_station(
             actor=request.user,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -78,9 +87,9 @@ class PollingStationViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, views
 
     @extend_schema(
         tags=["Polling Stations & Serial Ranges"],
-        summary="Update a polling station",
+        summary="Update a polling station (Maker-Checker for Managers)",
         request=PollingStationUpdateSerializer,
-        responses={200: PollingStationSerializer},
+        responses={200: PollingStationSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         station = self.get_object()

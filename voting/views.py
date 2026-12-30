@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.mixins import get_client_ip
+from core.throttling import BallotAuthThrottle, BallotCastThrottle
 from voting.authentication import VoterSessionAuthentication
 from voting.serializers import (
     AnonymousBallotCastRequestSerializer,
@@ -66,6 +67,7 @@ class BallotAuthorizationView(APIView):
 
     authentication_classes = [VoterSessionAuthentication]
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [BallotAuthThrottle]
 
     @extend_schema(
         tags=["Anonymous Voting (ADR-012)"],
@@ -90,6 +92,7 @@ class AnonymousBallotCastView(APIView):
 
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [BallotCastThrottle]
 
     @extend_schema(
         tags=["Anonymous Voting (ADR-012)"],

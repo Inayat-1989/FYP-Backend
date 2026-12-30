@@ -77,9 +77,10 @@ def _upload_and_promote_csv(
     assert rec["status"] == "VALIDATED", rec
     assert rec["error_rows"] == 0, rec
 
-    # Verify permanent retention on disk + SHA-256 match (ADR-018)
-    stored_abs = Path(settings.MEDIA_ROOT) / rec["stored_file_path"]
+    # Verify permanent private retention on disk (outside public MEDIA_ROOT) + SHA-256 match (ADR-018)
+    stored_abs = Path(settings.PRIVATE_IMPORTS_ROOT) / rec["stored_file_path"]
     assert stored_abs.exists()
+    assert not (Path(settings.MEDIA_ROOT) / rec["stored_file_path"]).exists()
     assert hashlib.sha256(stored_abs.read_bytes()).hexdigest() == rec["file_sha256"]
 
     prom = client.post(f"/api/v1/imports/{rec['id']}/promote/")
@@ -170,7 +171,8 @@ def test_e2e_admin_access_and_refresh_token_rotation_lifecycle():
 @pytest.mark.django_db
 def test_e2e_complete_fyp_defense_dry_run_from_csv_to_certified_tallies(settings, tmp_path):
     """EVOT-66, EVOT-67, EVOT-73: Full lifecycle from CSV setup through RSA voting to certified tallies."""
-    settings.MEDIA_ROOT = tmp_path
+    settings.MEDIA_ROOT = tmp_path / "media"
+    settings.PRIVATE_IMPORTS_ROOT = tmp_path / "private_imports"
     manager = AdministrativeUser.objects.create_user(
         username="e2e_manager",
         email="e2e_manager@evoting.local",

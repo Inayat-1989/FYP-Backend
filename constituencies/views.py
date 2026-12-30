@@ -25,6 +25,7 @@ from constituencies.serializers import (
     ElectionConstituencyUpdateSerializer,
 )
 from constituencies.services import (
+    _validate_constituency_hierarchy,
     create_block_code,
     create_constituency,
     create_election_block_mapping,
@@ -35,6 +36,7 @@ from constituencies.services import (
 )
 from core.mixins import NonDeletableViewSetMixin, get_client_ip, get_user_agent
 from governance.mixins import GovernedMasterMixin
+from governance.serializers import PendingApprovalAcceptedSerializer
 
 
 @extend_schema_view(
@@ -63,16 +65,28 @@ class ConstituencyViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewset
 
     @extend_schema(
         tags=["Constituencies & Geography"],
-        summary="Create a National or Provincial constituency",
+        summary="Create a National or Provincial constituency (Maker-Checker for Managers)",
         request=ConstituencyCreateSerializer,
-        responses={201: ConstituencySerializer},
+        responses={201: ConstituencySerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = ConstituencyCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        _validate_constituency_hierarchy(
+            assembly_type=data["assembly_type"],
+            parent_na=data.get("parent_na_constituency"),
+        )
+        queued = self._maybe_queue_master_create(
+            request=request,
+            validated_data=data,
+            target_label=f"{data['code']} ({data['assembly_type']})",
+        )
+        if queued is not None:
+            return queued
         constituency = create_constituency(
             actor=request.user,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -80,9 +94,9 @@ class ConstituencyViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewset
 
     @extend_schema(
         tags=["Constituencies & Geography"],
-        summary="Update a constituency",
+        summary="Update a constituency (Maker-Checker for Managers)",
         request=ConstituencyUpdateSerializer,
-        responses={200: ConstituencySerializer},
+        responses={200: ConstituencySerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         constituency = self.get_object()
@@ -128,16 +142,24 @@ class BlockCodeViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.M
 
     @extend_schema(
         tags=["Constituencies & Geography"],
-        summary="Create an electoral block code",
+        summary="Create an electoral block code (Maker-Checker for Managers)",
         request=BlockCodeCreateSerializer,
-        responses={201: BlockCodeSerializer},
+        responses={201: BlockCodeSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = BlockCodeCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        queued = self._maybe_queue_master_create(
+            request=request,
+            validated_data=data,
+            target_label=f"{data['code']} ({data['city']})",
+        )
+        if queued is not None:
+            return queued
         block = create_block_code(
             actor=request.user,
-            validated_data=dict(serializer.validated_data),
+            validated_data=data,
             ip_address=get_client_ip(request),
             user_agent=get_user_agent(request),
         )
@@ -145,9 +167,9 @@ class BlockCodeViewSet(GovernedMasterMixin, NonDeletableViewSetMixin, viewsets.M
 
     @extend_schema(
         tags=["Constituencies & Geography"],
-        summary="Update an electoral block code",
+        summary="Update an electoral block code (Maker-Checker for Managers)",
         request=BlockCodeUpdateSerializer,
-        responses={200: BlockCodeSerializer},
+        responses={200: BlockCodeSerializer, 202: PendingApprovalAcceptedSerializer},
     )
     def partial_update(self, request: Request, *args, **kwargs) -> Response:
         block = self.get_object()

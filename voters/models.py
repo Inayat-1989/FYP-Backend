@@ -34,7 +34,7 @@ class NadraCitizen(SoftDeletableAuditModel):
     """Permanent civil-registry record (CNIC encrypted at rest + HMAC lookup hash; never hard-deletable)."""
 
     cnic_encrypted = models.TextField()
-    cnic_lookup_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    cnic_lookup_hash = models.CharField(max_length=64, db_index=True)
     cnic_last4 = models.CharField(max_length=4)
     full_name = models.CharField(max_length=255, db_index=True)
     full_name_ur = models.CharField(max_length=255, blank=True)
@@ -63,10 +63,31 @@ class NadraCitizen(SoftDeletableAuditModel):
 
     class Meta:
         ordering = ["full_name", "serial_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cnic_lookup_hash"],
+                condition=models.Q(is_deleted=False),
+                name="uq_active_citizen_cnic_lookup_hash",
+            ),
+        ]
         indexes = [
             models.Index(fields=["block_code", "serial_number"]),
             models.Index(fields=["is_disabled", "is_deceased", "civil_status"]),
         ]
+
+    def soft_delete(self, *, actor, reason: str) -> None:
+        was_deleted = self.is_deleted
+        super().soft_delete(actor=actor, reason=reason)
+        if not was_deleted and self.is_deleted:
+            BlockSerialAssignment.objects.filter(citizen=self).update(
+                is_deleted=True,
+                deleted_at=self.deleted_at,
+                deleted_by=actor,
+                deletion_reason=self.deletion_reason,
+                updated_by=actor,
+                updated_at=self.deleted_at,
+                version=models.F("version") + 1,
+            )
 
     @property
     def masked_cnic(self) -> str:
@@ -85,7 +106,7 @@ class NadraCitizen(SoftDeletableAuditModel):
         return f"{self.full_name} ({self.masked_cnic})"
 
 
-class BlockSerialAssignment(NonDeletableModel, AuditTrackedModel):
+class BlockSerialAssignment(SoftDeletableAuditModel):
     """Per-block unique serial number registry linking (block_code, serial_number) -> NadraCitizen (EVOT-90)."""
 
     block_code = models.ForeignKey(
@@ -100,13 +121,15 @@ class BlockSerialAssignment(NonDeletableModel, AuditTrackedModel):
         related_name="serial_assignment",
     )
 
-    objects = NonDeletableManager()
+    objects = SoftDeletableManager()
+    all_objects = NonDeletableManager()
 
     class Meta:
         ordering = ["block_code", "serial_number"]
         constraints = [
             models.UniqueConstraint(
                 fields=["block_code", "serial_number"],
+                condition=models.Q(is_deleted=False),
                 name="uq_block_serial_assignment",
             ),
         ]
@@ -138,6 +161,14 @@ class BiometricCredential(NonDeletableModel, AuditTrackedModel):
         db_index=True,
     )
     revoked_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    revoked_by = models.ForeignKey(
+        "accounts.AdministrativeUser",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="revoked_biometric_credentials",
+    )
+    revocation_reason = models.TextField(blank=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
 
     objects = NonDeletableManager()
@@ -152,10 +183,22 @@ class BiometricCredential(NonDeletableModel, AuditTrackedModel):
     def is_active_credential(self) -> bool:
         return self.revoked_at is None
 
-    def revoke(self) -> None:
+    def revoke(self, *, actor=None, reason: str = "") -> None:
         if self.revoked_at is None:
             self.revoked_at = timezone.now()
-            self.save(update_fields=["revoked_at", "updated_at"])
+            self.revoked_by = actor
+            self.revocation_reason = (reason or "").strip()
+            if actor is not None:
+                self.updated_by = actor
+            self.save(
+                update_fields=[
+                    "revoked_at",
+                    "revoked_by",
+                    "revocation_reason",
+                    "updated_by",
+                    "updated_at",
+                ],
+            )
 
     def __str__(self) -> str:
         state = "active" if self.is_active_credential else "revoked"

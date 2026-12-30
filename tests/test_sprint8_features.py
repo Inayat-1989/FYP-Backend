@@ -369,7 +369,8 @@ def test_f2_87_party_flag_and_symbol_image_upload_validation_and_booth_rendering
 @pytest.mark.django_db
 def test_f2_89_all_7_csv_datasets_validation_errors_and_promotion_e2e(tmp_path, settings):
     """F2-89: Full end-to-end CSV QA across all 7 dataset types (valid, error, injection, duplicate serial, re-upload)."""
-    settings.MEDIA_ROOT = tmp_path
+    settings.MEDIA_ROOT = tmp_path / "media"
+    settings.PRIVATE_IMPORTS_ROOT = tmp_path / "private_imports"
     client, actor = _make_admin_client("s8_csv_qa_admin")
 
     now = timezone.now()
@@ -394,9 +395,10 @@ def test_f2_89_all_7_csv_datasets_validation_errors_and_promotion_e2e(tmp_path, 
         rec = up.json()
         assert rec["status"] == "VALIDATED", f"{import_type} failed validation: {rec}"
         assert rec["error_rows"] == 0
-        # Permanent local file retention check
-        stored = Path(settings.MEDIA_ROOT) / rec["stored_file_path"]
+        # Permanent private local file retention check (outside public MEDIA_ROOT)
+        stored = Path(settings.PRIVATE_IMPORTS_ROOT) / rec["stored_file_path"]
         assert stored.exists()
+        assert not (Path(settings.MEDIA_ROOT) / rec["stored_file_path"]).exists()
         assert len(rec["file_sha256"]) == 64
 
         promo = client.post(f"/api/v1/imports/{rec['id']}/promote/", format="json")

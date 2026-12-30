@@ -16,7 +16,7 @@ def _make_manager() -> AdministrativeUser:
         username="poll_mgr",
         email="poll@example.com",
         password="StrongTestPassword123!",
-        role=AdminRole.ELECTION_MANAGER,
+        role=AdminRole.SUPER_ADMIN,
     )
     user.set_pin("123456")
     user.save(update_fields=["pin_hash", "pin_updated_at"])

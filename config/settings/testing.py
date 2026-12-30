@@ -27,6 +27,9 @@ REST_FRAMEWORK = {
         "admin_auth": "1000/minute",
         "admin_otp": "1000/minute",
         "voter_auth": "1000/minute",
+        "voter_tts": "1000/minute",
+        "ballot_auth": "1000/minute",
+        "ballot_cast": "1000/minute",
         "ai_assistant": "1000/minute",
     },
 }

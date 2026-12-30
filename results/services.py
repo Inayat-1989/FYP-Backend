@@ -184,16 +184,17 @@ def compute_election_results(
                     if b_count > 0
                     else Decimal("0.00")
                 )
+                tally_defaults = {
+                    "vote_count": votes,
+                    "vote_share_percent": share,
+                    "updated_by": actor,
+                }
                 CandidateTally.objects.update_or_create(
                     election=election,
                     election_constituency=ec,
                     election_candidate=cand,
-                    defaults={
-                        "vote_count": votes,
-                        "vote_share_percent": share,
-                        "created_by": actor,
-                        "updated_by": actor,
-                    },
+                    defaults=tally_defaults,
+                    create_defaults={**tally_defaults, "created_by": actor},
                 )
                 if votes > top_votes:
                     top_votes = votes
@@ -203,20 +204,21 @@ def compute_election_results(
 
             has_winner = top_votes > 0 and len(leaders) == 1
             is_tie = top_votes > 0 and len(leaders) > 1
+            result_defaults = {
+                "total_participation_count": p_count,
+                "total_anonymous_ballots": b_count,
+                "discrepancy_count": discrepancy,
+                "is_reconciled": discrepancy == 0,
+                "winner_candidate": leaders[0] if has_winner else None,
+                "is_tie": is_tie,
+                "certified_at": timezone.now() if election.status == ElectionStatus.CERTIFIED else None,
+                "updated_by": actor,
+            }
             ConstituencyResult.objects.update_or_create(
                 election=election,
                 election_constituency=ec,
-                defaults={
-                    "total_participation_count": p_count,
-                    "total_anonymous_ballots": b_count,
-                    "discrepancy_count": discrepancy,
-                    "is_reconciled": discrepancy == 0,
-                    "winner_candidate": leaders[0] if has_winner else None,
-                    "is_tie": is_tie,
-                    "certified_at": timezone.now() if election.status == ElectionStatus.CERTIFIED else None,
-                    "created_by": actor,
-                    "updated_by": actor,
-                },
+                defaults=result_defaults,
+                create_defaults={**result_defaults, "created_by": actor},
             )
 
         record_audit_event(
